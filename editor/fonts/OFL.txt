@@ -1,0 +1,5 @@
+Londrina Solid — Copyright 2011 The Londrina Solid Project Authors (https://github.com/marcelommp/Londrina-Typeface)
+Open Sans — Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)
+
+Both fonts are licensed under the SIL Open Font License, Version 1.1.
+The full license text is available at https://openfontlicense.org

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Photo Book Studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="i-book"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21a2 2 0 0 1 2-2h13v2H6"/><path d="M9 8h6"/></g>
+    <g id="i-new"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9 15h6"/></g>
+    <g id="i-open"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a2 2 0 0 0 2 2h12.5a2 2 0 0 0 1.9-1.4L22 12H7.5a2 2 0 0 0-1.9 1.4L3 20"/></g>
+    <g id="i-save"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8M7 21v-7h10v7"/></g>
+    <g id="i-undo"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></g>
+    <g id="i-redo"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></g>
+    <g id="i-magnet"><path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4"/></g>
+    <g id="i-tag"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/></g>
+    <g id="i-zin"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></g>
+    <g id="i-zout"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/></g>
+    <g id="i-expand"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></g>
+    <g id="i-shrink"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></g>
+    <g id="i-export"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></g>
+    <g id="i-image"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></g>
+    <g id="i-imgx"><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/><path d="m3 16 5-5 6 6"/><path d="m16 3 5 5M21 3l-5 5"/></g>
+    <g id="i-swap"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></g>
+    <g id="i-rotl"><path d="M3 3v6h6"/><path d="M3.6 15a9 9 0 1 0 2.1-9.4L3 9"/></g>
+    <g id="i-rotr"><path d="M21 3v6h-6"/><path d="M20.4 15a9 9 0 1 1-2.1-9.4L21 9"/></g>
+    <g id="i-mirror"><path d="M12 3v18"/><path d="M9 7 3 17h6z"/><path d="m15 7 6 10h-6z"/></g>
+    <g id="i-trash"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></g>
+    <g id="i-move"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></g>
+    <g id="i-shuffle"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="m4 4 5 5"/></g>
+    <g id="i-plus"><path d="M12 5v14M5 12h14"/></g>
+    <g id="i-minus"><path d="M5 12h14"/></g>
+    <g id="i-layout"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 10h18M10 10v11"/></g>
+    <g id="i-text"><path d="M5 7V4h14v3M12 4v16M9 20h6"/></g>
+    <g id="i-frame"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v6M9 12h6"/></g>
+    <g id="i-copy"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></g>
+    <g id="i-front"><rect x="9" y="9" width="12" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></g>
+    <g id="i-back"><rect x="3" y="3" width="12" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><path d="M19 9h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1v-1"/></g>
+    <g id="i-left"><path d="m15 18-6-6 6-6"/></g>
+    <g id="i-right"><path d="m9 18 6-6-6-6"/></g>
+    <g id="i-search"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></g>
+    <g id="i-folder"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+    <g id="i-check"><path d="M5 12.5 10 17 19 7"/></g>
+    <g id="i-pages"><rect x="2" y="6" width="9" height="12" rx="1"/><rect x="13" y="6" width="9" height="12" rx="1"/></g>
+    <g id="i-x"><path d="M6 6l12 12M18 6 6 18"/></g>
+  </defs>
+</svg>
+
+<div id="app">
+  <header id="top">
+    <div class="brand"><svg viewBox="0 0 24 24" class="ic logo"><use href="#i-book"/></svg><input id="bookTitle" title="Book title" spellcheck="false"></div>
+    <div class="grp">
+      <button class="ib" id="bNew" data-tip="New book"><svg viewBox="0 0 24 24" class="ic"><use href="#i-new"/></svg></button>
+      <button class="ib" id="bOpen" data-tip="Open a book (.book.json)"><svg viewBox="0 0 24 24" class="ic"><use href="#i-open"/></svg></button>
+      <button class="ib" id="bSave" data-tip="Save (Cmd+S)"><svg viewBox="0 0 24 24" class="ic"><use href="#i-save"/></svg></button>
+    </div>
+    <div class="grp">
+      <button class="ib" id="bUndo" data-tip="Undo (Cmd+Z)"><svg viewBox="0 0 24 24" class="ic"><use href="#i-undo"/></svg></button>
+      <button class="ib" id="bRedo" data-tip="Redo (Cmd+Shift+Z)"><svg viewBox="0 0 24 24" class="ic"><use href="#i-redo"/></svg></button>
+    </div>
+    <div class="grp">
+      <button class="ib on" id="bSnap" data-tip="Snap to margins and other photos (hold Alt to skip)"><svg viewBox="0 0 24 24" class="ic"><use href="#i-magnet"/></svg></button>
+      <button class="ib" id="bTags" data-tip="Show file names on photos"><svg viewBox="0 0 24 24" class="ic"><use href="#i-tag"/></svg></button>
+    </div>
+    <div class="grp zoom">
+      <button class="ib" id="bZout" data-tip="Zoom out"><svg viewBox="0 0 24 24" class="ic"><use href="#i-zout"/></svg></button>
+      <span id="zoomLbl">100%</span>
+      <button class="ib" id="bZin" data-tip="Zoom in"><svg viewBox="0 0 24 24" class="ic"><use href="#i-zin"/></svg></button>
+      <button class="ib" id="bFit2" data-tip="Fit the page to the window"><svg viewBox="0 0 24 24" class="ic"><use href="#i-expand"/></svg></button>
+    </div>
+    <span class="grow"></span>
+    <span id="status"></span>
+    <label class="chk" data-tip="Export every spread as 2 single pages (some print shops want this)"><input type="checkbox" id="splitPages"> Single pages</label>
+    <button id="bExport" class="btn primary"><svg viewBox="0 0 24 24" class="ic"><use href="#i-export"/></svg>Export PDF</button>
+  </header>
+
+  <aside id="library">
+    <div class="tabs">
+      <button data-tab="photos" class="on"><svg viewBox="0 0 24 24" class="ic"><use href="#i-image"/></svg>Photos</button>
+      <button data-tab="layouts"><svg viewBox="0 0 24 24" class="ic"><use href="#i-layout"/></svg>Layouts</button>
+    </div>
+    <section id="tabPhotos" class="tab on">
+      <div class="lhead">
+        <div class="row2">
+          <button id="bFolder" class="btn primary"><svg viewBox="0 0 24 24" class="ic"><use href="#i-folder"/></svg>Open folder</button>
+          <button id="bFiles" class="btn"><svg viewBox="0 0 24 24" class="ic"><use href="#i-plus"/></svg>Add photos</button>
+        </div>
+        <div class="search"><svg viewBox="0 0 24 24" class="ic"><use href="#i-search"/></svg><input id="libSearch" placeholder="Search photos" spellcheck="false"></div>
+        <div class="seg" id="libFilter"><button data-f="all" class="on">All</button><button data-f="unused">Not used</button><button data-f="used">Used</button></div>
+        <div id="libcount" class="muted"></div>
+      </div>
+      <div id="libgrid"></div>
+      <div class="lfoot"><span class="muted">Size</span><input type="range" id="libSize" min="1" max="4" step="1" value="3"></div>
+    </section>
+    <section id="tabLayouts" class="tab">
+      <div class="lhead">
+        <div class="seg" id="layPart"></div>
+        <div class="stepper">
+          <button class="ib" id="layLess" data-tip="One photo frame less"><svg viewBox="0 0 24 24" class="ic"><use href="#i-minus"/></svg></button>
+          <span id="layCount">0 photos</span>
+          <button class="ib" id="layMore" data-tip="One photo frame more"><svg viewBox="0 0 24 24" class="ic"><use href="#i-plus"/></svg></button>
+          <button class="btn" id="layShuffle"><svg viewBox="0 0 24 24" class="ic"><use href="#i-shuffle"/></svg>Shuffle</button>
+        </div>
+        <div class="muted small">Click a design to use it. Your photos stay; only the frames move.</div>
+      </div>
+      <div id="laygrid"></div>
+    </section>
+  </aside>
+
+  <main id="stage"><div id="sheetwrap"></div><div id="swapBanner"><svg viewBox="0 0 24 24" class="ic"><use href="#i-swap"/></svg><span>Click the photo to swap with</span><button class="btn sm" id="swapCancel">Cancel</button></div></main>
+
+  <aside id="inspector"></aside>
+
+  <footer id="strip">
+    <div class="tools">
+      <button class="ib" id="bPrev" data-tip="Previous spread (←)"><svg viewBox="0 0 24 24" class="ic"><use href="#i-left"/></svg></button>
+      <button class="ib" id="bNext" data-tip="Next spread (→)"><svg viewBox="0 0 24 24" class="ic"><use href="#i-right"/></svg></button>
+    </div>
+    <div id="thumbs"></div>
+    <div class="tools pages">
+      <button class="btn sm" id="sAdd" data-tip="Add a spread after this one"><svg viewBox="0 0 24 24" class="ic"><use href="#i-plus"/></svg>Spread</button>
+      <button class="btn sm" id="sDup" data-tip="Duplicate this spread"><svg viewBox="0 0 24 24" class="ic"><use href="#i-copy"/></svg>Duplicate</button>
+      <div class="row2">
+        <button class="ib" id="sLeft" data-tip="Move spread left"><svg viewBox="0 0 24 24" class="ic"><use href="#i-left"/></svg></button>
+        <button class="ib" id="sDel" data-tip="Delete this spread"><svg viewBox="0 0 24 24" class="ic"><use href="#i-trash"/></svg></button>
+        <button class="ib" id="sRight" data-tip="Move spread right"><svg viewBox="0 0 24 24" class="ic"><use href="#i-right"/></svg></button>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<div id="toast"><span class="msg"></span><button class="btn sm" id="toastUndo">Undo</button></div>
+<div id="tip"></div>
+
+<div class="modal" id="newModal">
+  <div class="box">
+    <h2>New photobook</h2>
+    <p class="muted">Save the open book first if you want to keep it.</p>
+    <div class="field"><label>Title</label><input id="nbTitle" value="My photobook"></div>
+    <div class="field"><label>Page size</label>
+      <select id="nbSize">
+        <option value="210x297">A4 portrait · 210 × 297 mm</option>
+        <option value="297x210">A4 landscape · 297 × 210 mm</option>
+        <option value="210x210">Square · 210 × 210 mm</option>
+        <option value="300x300">Large square · 300 × 300 mm</option>
+        <option value="148x210">A5 portrait · 148 × 210 mm</option>
+        <option value="custom">Custom…</option>
+      </select></div>
+    <div class="field2" id="nbCustom" hidden><div class="field"><label>Width mm</label><input type="number" id="nbW" value="210"></div><div class="field"><label>Height mm</label><input type="number" id="nbH" value="297"></div></div>
+    <div class="field2">
+      <div class="field"><label>Inside pages</label><input type="number" id="nbPages" value="40" step="2" min="2"></div>
+      <div class="field"><label>Spine mm</label><input type="number" id="nbSpine" value="10" step="0.5" min="0"></div>
+    </div>
+    <p class="muted small">Ask your print shop for the spine width. It depends on the number of pages and the paper.</p>
+    <div class="actions"><button class="btn" id="nbCancel">Cancel</button><button class="btn primary" id="nbMake">Make book</button></div>
+  </div>
+</div>
+
+<div id="print"></div>
+
+<input type="file" id="folderInput" webkitdirectory multiple hidden>
+<input type="file" id="filesInput" accept="image/*,.heic,.heif" multiple hidden>
+<input type="file" id="bookInput" accept=".json,application/json" hidden>
+
+<script src="app.js"></script>
+<script src="layout.js"></script>
+<script src="live.js"></script>
+</body>
+</html>

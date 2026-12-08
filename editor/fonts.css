@@ -1,0 +1,4 @@
+/* Fonts that ship with the editor (SIL Open Font License, see editor/fonts/OFL.txt). */
+@font-face { font-family: "Londrina Solid Black"; src: url("fonts/LondrinaSolid-Black.ttf") format("truetype"); font-weight: 900; font-display: block; }
+@font-face { font-family: "Londrina Solid Black"; src: url("fonts/LondrinaSolid-Black.ttf") format("truetype"); font-weight: 100 800; font-display: block; }
+@font-face { font-family: "Open Sans"; src: url("fonts/OpenSans.ttf") format("truetype"); font-weight: 300 800; font-display: block; }
