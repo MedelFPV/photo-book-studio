@@ -1,0 +1,66 @@
+name: smoke test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      # Chrome as a normal user on GitHub's Ubuntu needs this
+      PBS_CHROME_FLAGS: ${{ runner.os == 'Linux' && '--no-sandbox' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pillow pillow-heif
+
+      - name: Bridge, photos, thumbnails, PDF export (Pillow)
+        env:
+          PBS_IMAGES: pillow
+        run: python tests/smoke.py
+
+      - name: Bridge, photos, thumbnails, PDF export (macOS sips)
+        if: runner.os == 'macOS'
+        run: python tests/smoke.py
+
+      - name: MCP server lists its tools (bridge down)
+        env:
+          PBS_PORT: "8795"
+        run: python tests/mcp_tools.py
+
+      - name: Install, check, uninstall (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash install.sh --no-claude
+          curl -sf -o /dev/null http://127.0.0.1:8799/ping.gif
+          test -f ~/.local/share/applications/photobookstudio.desktop
+          test -f ~/.config/autostart/photobookstudio-bridge.desktop
+          test -f ~/.config/photobookstudio/token
+          python tests/mcp_tools.py
+          bash uninstall.sh
+          sleep 1
+          ! curl -sf -o /dev/null http://127.0.0.1:8799/ping.gif
+
+      - name: Install, check, uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\windows\install.ps1 -NoClaude
+          Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/ping.gif | Out-Null
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath("Programs")) "Photo Book Studio.lnk"))) { throw "no Start menu shortcut" }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath("Startup")) "Photo Book Studio bridge.lnk"))) { throw "no Startup shortcut" }
+          if (-not (Test-Path "$env:APPDATA\PhotoBookStudio\token")) { throw "no token in the settings folder" }
+          python tests/mcp_tools.py
+          if ($LASTEXITCODE -ne 0) { throw "MCP test failed" }
+          .\windows\uninstall.ps1

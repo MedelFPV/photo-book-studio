@@ -412,7 +412,7 @@ async function pollLoop() {
 async function saveToPath(path) {
   book.title = $('#bookTitle').value || book.title;
   const r = await pbsFetch('/api/save', { path, json: JSON.stringify(book, null, 1) });
-  setPath(r.path); setStatus('Saved ' + r.path.split('/').pop()); return { saved: r.path };
+  setPath(r.path); setStatus('Saved ' + baseName(r.path)); return { saved: r.path };
 }
 let diskTimer = null;
 function autosaveDisk() { if (!PBS.live || PBS.render) return; clearTimeout(diskTimer); diskTimer = setTimeout(() => pbsFetch('/api/autosave', { json: JSON.stringify(book) }).catch(() => {}), 2000); }
@@ -461,20 +461,20 @@ window.PBSRender = {
   async print(split, dpi, only) {
     const all = book.sheets; if (only && only.length) book.sheets = only.map(i => all[i]);
     try { buildPrint(split); } finally { book.sheets = all; } const byId = new Map(); book.sheets.forEach(s => s.items.forEach(it => byId.set(it.id, it)));
-    let resized = 0, total = 0;
+    let resized = 0; const srcs = new Set();
     for (const d of $$('#print .item.photo')) {   // each photo at the size the print needs (dpi), not the full camera file
       const it = byId.get(d.dataset.id); const im = d.querySelector('img'); const p = it && it.photo; const L = p && libLookup(p.file);
       if (!im || !L || !L.path || !p.crop) continue;
       const pd = photoWH(p); const sc = Math.max(it.w / 25.4 * dpi / p.crop.w / pd[0], it.h / 25.4 * dpi / p.crop.h / pd[1]);
       const long = Math.max(L.w, L.h); if (sc < 0.9) resized++;
       const turn = ((p.rot || 0) % 360 + 360) % 360;
-      im.src = `/photo?p=${encodeURIComponent(L.path)}&max=${sc < 0.9 ? Math.ceil(long * sc) : long}&q=92&up=1` + (turn ? '&turn=' + turn : '') + (p.flip ? '&flip=1' : '') + (PBS.job ? '&job=' + PBS.job : ''); total++;
+      im.src = `/photo?p=${encodeURIComponent(L.path)}&max=${sc < 0.9 ? Math.ceil(long * sc) : long}&q=92&up=1` + (turn ? '&turn=' + turn : '') + (p.flip ? '&flip=1' : '') + (PBS.job ? '&job=' + PBS.job : ''); srcs.add(im.src);   // the same photo twice = one download
       if (turn || p.flip) {   // the copy is already turned / mirrored: draw it straight
         const mmPx = 96 / 25.4; const W = it.w * mmPx / p.crop.w, H = it.h * mmPx / p.crop.h;
         Object.assign(im.style, { width: W + 'px', height: H + 'px', left: -p.crop.x * W + 'px', top: -p.crop.y * H + 'px', transform: '' });
       }
     }
-    if (PBS.job) pbsFetch('/api/jobinfo', { id: PBS.job, total, pages: $$('#print .psheet').length }).catch(() => {});
+    if (PBS.job) pbsFetch('/api/jobinfo', { id: PBS.job, total: srcs.size, pages: $$('#print .psheet').length }).catch(() => {});
     await waitImages($('#print')); return { pages: $$('#print .psheet').length, resized };
   },
 };

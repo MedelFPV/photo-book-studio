@@ -1,6 +1,6 @@
 # Photo Book Studio
 
-A photobook editor that runs on your Mac, in Chrome. Design the pages, then export one print-ready PDF.
+A photobook editor that runs on your computer (macOS, Windows, Linux), in Chrome or Edge. Design the pages, then export one print-ready PDF.
 Everything stays on your computer: no account, no upload, no cloud.
 
 It also has an MCP server, so [Claude Code](https://claude.com/claude-code) can lay out your book with you.
@@ -30,27 +30,42 @@ You see every change live in the window, with animations, and each change is one
 
 ## Requirements
 
-- macOS 12 or newer
-- Google Chrome
-- Python 3 (comes with the Xcode Command Line Tools: `xcode-select --install`)
-- For the Claude Code MCP server (optional): [Claude Code](https://claude.com/claude-code) and [uv](https://docs.astral.sh/uv/)
+Works on **macOS**, **Windows** and **Linux**.
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Browser | Google Chrome (or Edge, Brave, Chromium) | Chrome or Edge | Chrome, Chromium, Edge or Brave |
+| Python 3 | `xcode-select --install` | [python.org](https://www.python.org/downloads/) (tick *Add python.exe to PATH*) | already there on most systems |
+| Pillow (thumbnails, HEIC) | not needed (uses macOS `sips`) | the installer adds it | the installer adds it (or `sudo apt install python3-pil`) |
+| File dialogs | built in | built in | `zenity` or `kdialog` (most desktops have one) |
+
+Optional, for Claude: [Claude Code](https://claude.com/claude-code) and [uv](https://docs.astral.sh/uv/).
 
 ## Install
 
+Download the code: `git clone https://github.com/MedelFPV/photo-book-studio.git`, or on GitHub click
+**Code → Download ZIP** and unzip it. Put the folder where it can stay (the app runs from it).
+
+**macOS and Linux** — in a terminal, in that folder:
+
 ```bash
-git clone https://github.com/MedelFPV/photo-book-studio.git
-cd photo-book-studio
 ./install.sh
 ```
 
+**Windows** — double-click **`install.cmd`** in that folder. No administrator rights needed.
+
 The installer:
 
-1. Starts the **bridge** at login: a small local server on `http://127.0.0.1:8799` (this Mac only).
+1. Starts the **bridge** when you log in: a small local server on `http://127.0.0.1:8799` (this computer only).
    It reads your photos, makes fast previews, saves books and exports the PDF.
-2. Builds **Photo Book Studio.app** in `/Applications`. It opens the editor in its own Chrome window.
-3. Adds the **photobook** MCP server to Claude Code (only if `claude` and `uv` are installed; skip with `--no-claude`).
+   (macOS: a LaunchAgent. Windows: a shortcut in the Startup folder. Linux: a desktop autostart entry.)
+2. Adds the app: **Photo Book Studio** in Applications (macOS), in the Start menu and on the desktop (Windows),
+   in the app menu (Linux). It opens the editor in its own browser window.
+3. Adds the **photobook** MCP server to Claude Code, if `claude` and `uv` are installed (skip with `--no-claude`,
+   or `-NoClaude` on Windows). See [Claude Code (MCP)](#claude-code-mcp).
 
-Moved the folder? Run `./install.sh` again. Remove everything with `./uninstall.sh` (your books are kept).
+Moved the folder? Run the installer again. Remove everything with `./uninstall.sh` or **`uninstall.cmd`**
+(your books and PDFs are kept).
 
 ### Try it without installing
 
@@ -59,46 +74,74 @@ Without the bridge, photos are kept in the browser and the PDF uses the browser'
 
 ## Use
 
-1. Open **Photo Book Studio** (Applications or Spotlight).
+1. Open **Photo Book Studio** (macOS: Applications or Spotlight · Windows: Start menu · Linux: app menu).
 2. **New** → pick a size and a page count.
 3. **Photos** tab → **Open folder** → drag photos onto the pages.
 4. Use the bar above each page (**Less**, **More**, **Shuffle**) and the **Layouts** tab to try designs.
 5. Click a photo for its toolbar. Double-click a photo to move it inside its frame. Scroll to zoom.
 6. **Save** (you pick where; it is one `.book.json` file), then **Export PDF**.
 
-Shortcuts: `Cmd+Z` / `Cmd+Shift+Z` undo / redo · `Cmd+D` duplicate · `Delete` delete · arrows move the selected item (with nothing selected: previous / next page) · `Esc` cancel.
+Shortcuts (`Ctrl` on Windows and Linux): `Cmd+Z` / `Cmd+Shift+Z` undo / redo · `Cmd+D` duplicate · `Delete` delete · arrows move the selected item (with nothing selected: previous / next page) · `Esc` cancel.
 
 ## Claude Code (MCP)
 
-After `./install.sh`, start a new Claude Code session and ask, for example:
+With the MCP server, Claude can edit your book live: you watch every change in the editor window.
+
+**Setup.** The installer does it for you when [Claude Code](https://claude.com/claude-code) and
+[uv](https://docs.astral.sh/uv/) are installed. Install them first, then run the installer (again).
+To do it by hand, run this once in a terminal (put in your own path to the folder):
+
+```bash
+# macOS / Linux
+claude mcp add -s user photobook -- uv run -q --no-project --with playwright --with pillow --with pillow-heif python "/path/to/photo-book-studio/mcp/photobook_mcp.py"
+```
+
+```powershell
+# Windows
+claude mcp add -s user photobook -- uv run -q --no-project --with playwright --with pillow --with pillow-heif python "C:\path\to\photo-book-studio\mcp\photobook_mcp.py"
+```
+
+Then start a **new** Claude Code session and check it with `claude mcp list` (it shows `photobook: ✓ Connected`).
+For Claude Desktop, add the same command to its MCP settings file (`claude_desktop_config.json`):
+`"photobook": {"command": "uv", "args": ["run", "-q", "--no-project", "--with", "playwright", "--with", "pillow", "--with", "pillow-heif", "python", "/path/to/photo-book-studio/mcp/photobook_mcp.py"]}`.
+
+**Use.** Ask, for example:
 
 > Open my book "Summer 2025", make page 4-5 a collage of 6 photos and check the print quality.
 
-The server drives the real editor window. While Claude works, the window is locked and shows what it is doing.
+The server drives the real editor window. It starts the bridge and opens the window if they are not running.
+While Claude works, the window is locked and shows what it is doing (press `Esc` 3 times to take it back).
+`preview` and `export_pdf` use your installed Chrome or Edge (else run `uvx playwright install chromium` once).
+
 Tools (39): `status`, `book_info`, `show_sheet`, `library`, `load_photo_folder`, `go_to`, `select_item`,
 `layout`, `set_photo`, `crop_photo`, `shuffle_layout`, `layout_more`, `layout_less`, `layout_designs`, `apply_design`,
 `clear_photo`, `swap_photos`, `add_items`, `update_items`, `delete_items`, `even_spacing`, `set_background`,
 `add_pages`, `duplicate_page`, `delete_page`, `move_page`, `check_resolution`, `set_title`, `set_defaults`,
 `undo`, `redo`, `save_book`, `open_book`, `new_book`, `list_books`, `preview`, `overview`, `export_pdf`, `finish`.
 
-Manual setup (if you skipped it):
+## Where your files go
 
-```bash
-claude mcp add -s user photobook -- uv run -q --no-project --with playwright python /path/to/photo-book-studio/mcp/photobook_mcp.py
-```
+| What | macOS | Windows | Linux |
+|---|---|---|---|
+| Books you save | where you choose | where you choose | where you choose |
+| PDFs and previews | `~/Documents/Photo Book Studio/` | `Documents\Photo Book Studio\` | `~/Documents/Photo Book Studio/` |
+| Settings, last autosave | `~/Library/Application Support/PhotoBookStudio/` | `%APPDATA%\PhotoBookStudio\` | `~/.config/photobookstudio/` |
+| Preview images (cache) | `~/Library/Caches/PhotoBookStudio/` | `%LOCALAPPDATA%\PhotoBookStudio\Cache\` | `~/.cache/photobookstudio/` |
 
-`preview` and `export_pdf` use Playwright with your installed Chrome.
+Your photos are never copied or changed: a book only stores their paths.
 
 ## Settings (environment variables)
 
 | Variable | Default | Used by |
 |---|---|---|
 | `PBS_PORT` | `8799` | bridge, MCP |
-| `PBS_DATA` | `~/Documents/Photo Book Studio` | bridge, MCP — books, autosave, exports |
-| `PBS_CACHE` | `~/Library/Caches/PhotoBookStudio` | bridge — preview images |
-| `PBS_APP` | `/Applications/Photo Book Studio.app` | MCP, build-app.sh |
-| `PBS_AGENT` | `com.photobookstudio.bridge` | MCP — LaunchAgent label |
-| `PBS_BOOK_DIRS` | — | MCP — extra folders to look for books (`:` separated) |
+| `PBS_DATA` | `<Documents>/Photo Book Studio` | bridge, MCP — exports, previews |
+| `PBS_CONFIG` | see the table above | bridge, MCP — token, allowed folders, autosave |
+| `PBS_CACHE` | see the table above | bridge — preview images |
+| `PBS_CHROME` | found by itself | bridge, MCP — path of Chrome / Edge / Chromium |
+| `PBS_CHROME_FLAGS` | — | extra browser flags, e.g. `--no-sandbox` in a container |
+| `PBS_APP` | `/Applications/Photo Book Studio.app` | macOS only — MCP, build-app.sh |
+| `PBS_BOOK_DIRS` | — | MCP — extra folders to look for books (`:` separated; `;` on Windows) |
 
 ## Book file
 
@@ -119,9 +162,16 @@ A book is one JSON file (`.book.json`). Sizes are in mm. Photos are referenced b
 ## Privacy and security
 
 - The bridge listens on `127.0.0.1` only. It is not reachable from other computers.
-- Every API call needs a random token stored in `~/Documents/Photo Book Studio/.token`.
+- Every API call needs a random token (file `token` in the settings folder). The editor gets it from the bridge.
+  It stops other web pages in your browser from reading your photos through the bridge.
 - The bridge only reads folders you opened in the editor.
-- HEIC photos: run `macos/convert-heic.command` in a folder to make JPEG copies.
+- HEIC photos show directly (macOS `sips`, or Pillow + pillow-heif on Windows and Linux).
+
+## Tests
+
+`python tests/smoke.py` starts a bridge on port 8797 with empty temp folders, loads test photos, checks thumbnails and
+exports a PDF. `python tests/mcp_tools.py` checks the MCP server. GitHub runs both on macOS, Windows and Linux
+(`.github/workflows/smoke.yml`).
 
 ## Licence
 

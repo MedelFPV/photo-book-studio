@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Photo Book Studio bridge (macOS).
+"""Photo Book Studio bridge (macOS, Windows, Linux).
 
 - Serves the editor on http://127.0.0.1:8799/ (web root = this repository).
 - Serves photos from folders the user opened (/photo?p=<absolute path>[&max=360]). HEIC becomes JPEG, thumbnails
-  are cached. Uses macOS `sips` for image work and `osascript` for the native Open / Save dialogs.
+  are cached. Image work: macOS `sips`, else Pillow (pip install pillow pillow-heif), else the original files.
+  Open / Save dialogs: macOS osascript; Linux zenity / kdialog; else tkinter; else the editor asks for a typed path.
 - Passes commands from Claude (the photobook MCP, mcp/photobook_mcp.py) to the open editor window and waits for the
   answer. The window polls /api/poll; while Claude works the window is locked (watch only).
-- Saves / reads .book.json files and the autosave (in PBS_DATA, default ~/Documents/Photo Book Studio/).
+- Saves / reads .book.json files. Exports and previews go to PBS_DATA (default <Documents>/Photo Book Studio/).
 
-Only listens on 127.0.0.1. Every /api/ call needs the token in <PBS_DATA>/.token (the editor page gets it injected
-when the bridge serves it). Environment: PBS_PORT (8799), PBS_DATA, PBS_CACHE.
+Only listens on 127.0.0.1. Every /api/ call needs a random token (file "token" in the settings folder, see
+pbs_common.config_dir; the editor page gets it injected when the bridge serves it), so other web pages cannot read
+your photos. Environment: PBS_PORT (8799), PBS_DATA, PBS_CONFIG, PBS_CACHE, PBS_CHROME, PBS_CHROME_FLAGS.
 """
 import hashlib
 import http.server
@@ -29,18 +31,32 @@ import time
 import urllib.parse
 import uuid
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the repository (editor/ lives here)
-PORT = int(os.environ.get("PBS_PORT", "8799"))
-DATA = os.path.expanduser(os.environ.get("PBS_DATA", "~/Documents/Photo Book Studio"))
-CACHE = os.path.expanduser(os.environ.get("PBS_CACHE", "~/Library/Caches/PhotoBookStudio"))
-STATE = os.path.join(DATA, ".bridge-state.json")
-TOKEN_FILE = os.path.join(DATA, ".token")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pbs_common as C  # noqa: E402
+
+if "--log" in sys.argv[1:-1] or sys.stderr is None:   # --log FILE, or pythonw.exe (Windows, no console): log to a file
+    _lf = sys.argv[sys.argv.index("--log") + 1] if "--log" in sys.argv[1:-1] else os.path.join(C.log_dir(), "bridge.log")
+    os.makedirs(os.path.dirname(_lf), exist_ok=True)
+    sys.stderr = sys.stdout = open(_lf, "a", buffering=1, encoding="utf-8")
+
+ROOT = C.ROOT   # the repository (editor/ lives here)
+PORT = C.PORT
+DATA = C.data_dir()        # books, exports, previews (the user's files)
+CONFIG = C.config_dir()    # token, allowed folders, autosave (internal)
+CACHE = C.cache_dir()      # thumbnails
+STATE = os.path.join(CONFIG, "state.json")
+TOKEN_FILE = C.TOKEN_FILE
+AUTOSAVE = os.path.join(CONFIG, "autosave.book.json")
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".avif", ".tif", ".tiff"}
 WEB_OK = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
 GIF1 = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b")
 
-os.makedirs(DATA, exist_ok=True)
-os.makedirs(CACHE, exist_ok=True)
+for _d in (DATA, CONFIG, CACHE):
+    os.makedirs(_d, exist_ok=True)
+for _old, _new in ((".token", TOKEN_FILE), (".bridge-state.json", STATE), ("autosave.book.json", AUTOSAVE)):
+    _old = os.path.join(DATA, _old)   # version 2.0 kept these in the data folder: move them to the settings folder
+    if os.path.exists(_old) and not os.path.exists(_new):
+        shutil.move(_old, _new)
 
 
 def log(*a):
@@ -92,14 +108,26 @@ def allow_folder(path):
 
 
 def allowed(path):
-    rp = os.path.realpath(path)
+    rp = os.path.normcase(os.path.realpath(path))
     for f in load_state()["folders"] + [ROOT]:
-        f = os.path.realpath(f)
+        f = os.path.normcase(os.path.realpath(f))
         if rp == f or rp.startswith(f + os.sep):
             return True
     return False
 
 # ------------------------------------------------------------------ image helpers
+SIPS = "/usr/bin/sips" if C.MAC and os.path.exists("/usr/bin/sips") else None
+try:
+    from PIL import Image, ImageOps
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except Exception:
+        pass
+except Exception:
+    Image = None
+PIL = Image is not None and (not SIPS or os.environ.get("PBS_IMAGES") == "pillow")
+NEED_PIL = "Install Pillow to show this photo: python -m pip install pillow pillow-heif"
 
 
 def _exif_orientation(t):
@@ -166,11 +194,16 @@ def orientation(path):
     if path.lower().endswith((".jpg", ".jpeg")):
         m = jpeg_meta(path)
         return m[2] if m else 1
-    r = subprocess.run(["/usr/bin/sips", "-g", "orientation", path], capture_output=True, text=True)
     try:
-        return int(r.stdout.strip().split()[-1])
+        if Image is not None:
+            with Image.open(path) as im:
+                return int(im.getexif().get(0x0112, 1))
+        if SIPS:
+            r = subprocess.run([SIPS, "-g", "orientation", path], capture_output=True, text=True)
+            return int(r.stdout.strip().split()[-1])
     except Exception:
-        return 1
+        pass
+    return 1
 
 
 _ROT = {2: ["-f", "horizontal"], 3: ["-r", "180"], 4: ["-f", "vertical"], 5: ["-r", "90", "-f", "horizontal"],
@@ -181,7 +214,31 @@ def _upright(src, out):
     """sips drops the EXIF orientation when it resizes or converts: turn the pixels instead."""
     o = orientation(src)
     if o in _ROT and orientation(out) == 1:
-        subprocess.run(["/usr/bin/sips"] + _ROT[o] + [out], capture_output=True)
+        subprocess.run([SIPS] + _ROT[o] + [out], capture_output=True)
+
+
+def _pil_open(path):
+    """Pillow image with the pixels turned upright (EXIF orientation applied), RGB or grey."""
+    im = Image.open(path)
+    im.seek(0)
+    icc = im.info.get("icc_profile") if im.mode in ("RGB", "L") else None
+    im = ImageOps.exif_transpose(im)
+    if im.mode in ("RGBA", "LA", "P", "PA"):
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, "white")
+        bg.paste(im, mask=im.getchannel("A"))
+        im = bg
+    elif im.mode not in ("RGB", "L"):
+        im = im.convert("RGB")
+    return im, icc
+
+
+def _pil_save(im, out, quality, icc):
+    kw = {"quality": int(quality)}
+    if icc:
+        kw["icc_profile"] = icc
+    im.save(out + ".tmp", "JPEG", **kw)   # no EXIF: the pixels are already upright
+    os.replace(out + ".tmp", out)
 
 
 def png_size(path):
@@ -205,11 +262,17 @@ def web_copy(path):
         return path
     out = _cache_name(path, "full")
     if not os.path.exists(out):
-        r = subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "92", path, "--out", out],
-                           capture_output=True)
-        if r.returncode or not os.path.exists(out):
-            raise OSError("sips could not convert " + path)
-        _upright(path, out)
+        if PIL:
+            im, icc = _pil_open(path)
+            _pil_save(im, out, 92, icc)
+        elif SIPS:
+            r = subprocess.run([SIPS, "-s", "format", "jpeg", "-s", "formatOptions", "92", path, "--out", out],
+                               capture_output=True)
+            if r.returncode or not os.path.exists(out):
+                raise OSError("sips could not convert " + path)
+            _upright(path, out)
+        else:
+            raise OSError(NEED_PIL)
     return out
 
 
@@ -244,9 +307,21 @@ def thumb(path, size, quality=78, upright=False, turn=0, flip=False):
         turn = 0
     out = _cache_name(path, "u%d" % size + ("q%d" % quality if quality != 78 else "") + ("r" if upright else "")
                       + ("t%d" % turn if turn else "") + ("f" if flip else ""))
+    if not os.path.exists(out) and PIL:
+        im, icc = _pil_open(path)
+        im.thumbnail((size, size), Image.LANCZOS)
+        if upright and turn:   # print copy, photo turned in the editor: turn the pixels (clockwise)
+            im = im.rotate(-turn, expand=True)
+        if upright and flip:
+            im = ImageOps.mirror(im)
+        _pil_save(im, out, quality, icc)
+    elif not os.path.exists(out) and not SIPS:   # no image tool: send the original, the browser scales it
+        if os.path.splitext(path)[1].lower() in WEB_OK:
+            return path
+        raise OSError(NEED_PIL)
     if not os.path.exists(out):
         src = web_copy(path)
-        r = subprocess.run(["/usr/bin/sips", "-Z", str(size), "-s", "format", "jpeg", "-s", "formatOptions", str(quality),
+        r = subprocess.run([SIPS, "-Z", str(size), "-s", "format", "jpeg", "-s", "formatOptions", str(quality),
                             src, "--out", out], capture_output=True)
         if r.returncode or not os.path.exists(out):
             raise OSError("sips could not make a thumbnail of " + path)
@@ -254,11 +329,11 @@ def thumb(path, size, quality=78, upright=False, turn=0, flip=False):
         if upright:   # print copy: pixels turned, no orientation tag (Chrome then keeps the JPEG as it is in the PDF)
             o = orientation(out)
             if o in _ROT:
-                subprocess.run(["/usr/bin/sips"] + _ROT[o] + [out], capture_output=True)
+                subprocess.run([SIPS] + _ROT[o] + [out], capture_output=True)
             if turn:      # the photo turned in the editor: turn the pixels too (a CSS turn makes Chrome store it raw)
-                subprocess.run(["/usr/bin/sips", "--rotate", str(turn), out], capture_output=True)
+                subprocess.run([SIPS, "--rotate", str(turn), out], capture_output=True)
             if flip:
-                subprocess.run(["/usr/bin/sips", "--flip", "horizontal", out], capture_output=True)
+                subprocess.run([SIPS, "--flip", "horizontal", out], capture_output=True)
             strip_exif(out)
     return out
 
@@ -284,11 +359,15 @@ def image_size(path):
             wh = jpeg_size(path)
         elif ext == ".png":
             wh = png_size(path)
-        if not wh:
+        if not wh and Image is not None:
+            with Image.open(path) as im:
+                w, h = im.size
+                wh = (h, w) if int(im.getexif().get(0x0112, 1)) in (5, 6, 7, 8) else (w, h)
+        if not wh and SIPS:
             src = web_copy(path)
             wh = jpeg_size(src) if src.lower().endswith((".jpg", ".jpeg")) else None
-        if not wh:
-            r = subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", path], capture_output=True, text=True)
+        if not wh and SIPS:
+            r = subprocess.run([SIPS, "-g", "pixelWidth", "-g", "pixelHeight", path], capture_output=True, text=True)
             v = dict(l.strip().split(": ") for l in r.stdout.splitlines()[1:] if ": " in l)
             wh = (int(v["pixelWidth"]), int(v["pixelHeight"]))
     except Exception as e:
@@ -322,7 +401,7 @@ def list_folder(folder):
             if not wh:
                 continue
             st = os.stat(full)
-            out.append({"rel": os.path.relpath(full, folder), "name": fn, "path": full, "w": wh[0], "h": wh[1],
+            out.append({"rel": os.path.relpath(full, folder).replace(os.sep, "/"), "name": fn, "path": full, "w": wh[0], "h": wh[1],
                         "v": int(st.st_mtime), "bytes": st.st_size})
     _save_dims()
     return {"folder": folder, "photos": out}
@@ -415,7 +494,11 @@ class Hub:
 
 HUB = Hub()
 
-# ------------------------------------------------------------------ dialogs (native macOS)
+# ------------------------------------------------------------------ Open / Save dialogs
+
+
+class NoDialog(Exception):
+    pass
 
 
 def osa(script):
@@ -429,29 +512,77 @@ def _q(s):
     return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+_TK = r"""
+import sys, tkinter as tk
+from tkinter import filedialog
+kind, title, name, folder, out = sys.argv[1:6]
+r = tk.Tk(); r.withdraw(); r.attributes("-topmost", True); r.update()
+o = {"title": title, "parent": r}
+if folder: o["initialdir"] = folder
+books = [("Photo book", "*.book.json"), ("All files", "*.*")]
+if kind == "folder": p = filedialog.askdirectory(mustexist=True, **o)
+elif kind == "save": p = filedialog.asksaveasfilename(initialfile=name, defaultextension=".json", filetypes=books, **o)
+else: p = filedialog.askopenfilename(filetypes=books, **o)
+open(out, "w", encoding="utf-8").write(p or "")
+"""
+
+
 def choose(kind, prompt="", name="", folder=""):
-    loc = ' default location (POSIX file %s)' % _q(folder) if folder and os.path.isdir(folder) else ""
-    if kind == "folder":
-        s = 'POSIX path of (choose folder with prompt %s%s)' % (_q(prompt or "Choose the photo folder"), loc)
-    elif kind == "save":
-        s = 'POSIX path of (choose file name with prompt %s default name %s%s)' % (
-            _q(prompt or "Save the photo book as"), _q(name or "photobook.book.json"), loc)
-    else:
-        s = 'POSIX path of (choose file with prompt %s%s)' % (_q(prompt or "Open a photo book (.book.json)"), loc)
-    return osa('tell application "System Events"\nactivate\nset p to %s\nend tell\nreturn p' % s)
+    """Native dialog. Returns a path, None when the user cancels, raises NoDialog when no dialog can be shown."""
+    kind = kind if kind in ("folder", "save") else "open"
+    name = name or "photobook.book.json"
+    folder = folder if folder and os.path.isdir(folder) else ""
+    title = prompt or {"folder": "Choose the photo folder", "save": "Save the photo book as",
+                       "open": "Open a photo book (.book.json)"}[kind]
+    if C.MAC:
+        loc = ' default location (POSIX file %s)' % _q(folder) if folder else ""
+        if kind == "folder":
+            s = 'POSIX path of (choose folder with prompt %s%s)' % (_q(title), loc)
+        elif kind == "save":
+            s = 'POSIX path of (choose file name with prompt %s default name %s%s)' % (_q(title), _q(name), loc)
+        else:
+            s = 'POSIX path of (choose file with prompt %s%s)' % (_q(title), loc)
+        return osa('tell application "System Events"\nactivate\nset p to %s\nend tell\nreturn p' % s)
+    start = folder or DATA
+    if not C.WIN and shutil.which("zenity"):
+        cmd = ["zenity", "--file-selection", "--title=" + title]
+        if kind == "folder":
+            cmd += ["--directory", "--filename=" + start.rstrip("/") + "/"]
+        elif kind == "save":
+            cmd += ["--save", "--confirm-overwrite", "--filename=" + os.path.join(start, name)]
+        else:
+            cmd += ["--filename=" + start.rstrip("/") + "/", "--file-filter=Photo book | *.book.json *.json",
+                    "--file-filter=All files | *"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode in (0, 1):   # 1 = cancelled
+            return r.stdout.strip() or None
+    if not C.WIN and shutil.which("kdialog"):
+        cmd = {"folder": ["kdialog", "--title", title, "--getexistingdirectory", start],
+               "save": ["kdialog", "--title", title, "--getsavefilename", os.path.join(start, name), "*.book.json"],
+               "open": ["kdialog", "--title", title, "--getopenfilename", start, "*.book.json *.json"]}[kind]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode in (0, 1):
+            return r.stdout.strip() or None
+    out = os.path.join(CACHE, "dialog-%s.txt" % uuid.uuid4().hex[:8])   # tkinter, in its own process
+    try:
+        r = subprocess.run([sys.executable, "-c", _TK, kind, title, name, start, out], capture_output=True,
+                           creationflags=C.NO_WINDOW)
+        if r.returncode == 0 and os.path.exists(out):
+            return open(out, encoding="utf-8").read().strip() or None
+        raise NoDialog((r.stderr or b"").decode(errors="replace")[-300:] or "no dialog")
+    finally:
+        try:
+            os.remove(out)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------------------ PDF export (hidden Chrome, no print dialog)
 JOBS = {}
-CHROMES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-           os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-           "/Applications/Chromium.app/Contents/MacOS/Chromium",
-           "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-           "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"]
 
 
 def _chrome():
-    return next((c for c in CHROMES if os.path.exists(c)), None)
+    return C.find_chrome()
 
 
 def _safe_name(t):
@@ -554,7 +685,7 @@ class CDP:
 def start_export(state, split, dpi):
     chrome = _chrome()
     if not chrome:
-        raise OSError("Google Chrome was not found")
+        raise OSError("Google Chrome (or Edge / Chromium) was not found. Install it, or set PBS_CHROME to its path.")
     jid = uuid.uuid4().hex[:12]
     title = (state.get("book") or {}).get("title")
     out = _free(os.path.join(DATA, "Exports", _safe_name(title) + (" single pages" if split else "") + ".pdf"))
@@ -572,7 +703,8 @@ def start_export(state, split, dpi):
             pass
         proc = subprocess.Popen([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                                  "--no-default-browser-check", "--window-size=1600,1000", "--remote-debugging-port=0", "--user-data-dir=" + prof,
-                                 "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                                 *C.chrome_flags(), "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                **({"creationflags": C.NO_WINDOW} if C.WIN else {"start_new_session": True}))
         cdp = None
         try:
             for _ in range(150):
@@ -705,7 +837,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 j = JOBS.get(q.get("id", ""))
                 return self._send(200, j["data"]) if j and j.get("data") else self._send(404, {"error": "no such job"})
             if p == "/api/status":
-                return self._send(200, {"ok": True, "window": HUB.window(), "root": ROOT, "data": DATA,
+                return self._send(200, {"ok": True, "window": HUB.window(), "root": ROOT, "data": DATA, "settings": CONFIG,
+                                        "platform": sys.platform, "images": "pillow" if PIL else "sips" if SIPS else "none",
+                                        "chrome": C.find_chrome(),
                                         "folders": load_state()["folders"]})
             return self._send(404, {"error": "unknown"})
         # static files of the editor
@@ -762,9 +896,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if p == "/api/reveal":
                 path = os.path.realpath(b.get("path", ""))
-                if not path.startswith(os.path.realpath(os.path.join(DATA, "Exports")) + os.sep) or not os.path.exists(path):
+                exports = os.path.normcase(os.path.realpath(os.path.join(DATA, "Exports"))) + os.sep
+                if not os.path.normcase(path).startswith(exports) or not os.path.exists(path):
                     return self._send(403, {"error": "only files in the Exports folder"})
-                subprocess.Popen(["open", path] if b.get("open") else ["open", "-R", path])
+                C.reveal(path, bool(b.get("open")))
                 return self._send(200, {"ok": True})
             if p == "/api/result":
                 HUB.result(b.get("id"), b.get("res") or {"ok": False, "error": "empty"})
@@ -777,10 +912,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 allow_folder(b["path"] if os.path.isdir(b["path"]) else os.path.dirname(b["path"]))
                 return self._send(200, {"ok": True})
             if p == "/api/autosave":
-                tmp = os.path.join(DATA, ".autosave.tmp")
-                with open(tmp, "w") as f:
+                tmp = AUTOSAVE + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
                     f.write(b["json"])
-                os.replace(tmp, os.path.join(DATA, "autosave.book.json"))
+                os.replace(tmp, AUTOSAVE)
                 return self._send(200, {"ok": True})
             if p == "/api/save":
                 path = os.path.abspath(os.path.expanduser(b["path"]))
@@ -788,7 +923,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     path += ".book.json"
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 tmp = path + ".tmp"
-                with open(tmp, "w") as f:
+                with open(tmp, "w", encoding="utf-8") as f:
                     f.write(b["json"])
                 os.replace(tmp, path)
                 return self._send(200, {"ok": True, "path": path})
@@ -798,8 +933,12 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self._send(404, {"error": "No .json file at " + path})
                 return self._send(200, {"ok": True, "path": path, "json": open(path, encoding="utf-8").read()})
             if p == "/api/choose":
-                return self._send(200, {"path": choose(b.get("kind", "folder"), b.get("prompt", ""), b.get("name", ""),
-                                                       b.get("folder", ""))})
+                try:
+                    return self._send(200, {"path": choose(b.get("kind", "folder"), b.get("prompt", ""),
+                                                           b.get("name", ""), b.get("folder", ""))})
+                except NoDialog as e:
+                    log("no dialog", e)
+                    return self._send(200, {"path": None, "nodialog": True})
         except Exception as e:
             log("error", p, repr(e))
             return self._send(500, {"error": str(e)})

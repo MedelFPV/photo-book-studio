@@ -75,7 +75,7 @@ function act(fn, msg) {
 function libLookup(name) {
   if (!name) return null;
   if (lib.has(name)) return lib.get(name);
-  const base = name.split('/').pop().toLowerCase();
+  const base = String(name).split(/[\\/]/).pop().toLowerCase();
   for (const v of lib.values()) if (v.name.toLowerCase() === base) return v;
   const stem = base.replace(/\.[^.]+$/, '');
   for (const v of lib.values()) if (v.name.toLowerCase().replace(/\.[^.]+$/, '') === stem) return v;
@@ -425,7 +425,7 @@ function renderInspector() {
         <div class="field"><label>Colour</label><div class="swatches"><input type="color" id="tColor" value="${t.color}"></div></div></div>
         <div class="seg" id="tAlign" style="margin-top:10px">${['left', 'center', 'right'].map(a => `<button data-v="${a}" class="${a === t.align ? 'on' : ''}">${a[0].toUpperCase() + a.slice(1)}</button>`).join('')}</div>
         <div class="seg" id="tStyle" style="margin-top:6px"><button data-v="bold" class="${t.bold ? 'on' : ''}"><b>Bold</b></button><button data-v="italic" class="${t.italic ? 'on' : ''}"><i>Italic</i></button></div></div>`;
-    } else h += `<div class="card"><h3>${icon('image')}Artwork</h3><div class="note">${esc(String(it.art.src).split('/').pop())}</div></div>`;
+    } else h += `<div class="card"><h3>${icon('image')}Artwork</h3><div class="note">${esc(baseName(it.art.src))}</div></div>`;
     h += `<div class="card"><h3>Size &amp; position</h3><div class="fgrid">
       ${num({ label: 'X', k: 'x' }, it.x, 'mm')}${num({ label: 'Y', k: 'y' }, it.y, 'mm')}${num({ label: 'Width', k: 'w' }, it.w, 'mm')}${num({ label: 'Height', k: 'h' }, it.h, 'mm')}${num({ label: 'Rotate', k: 'rot' }, it.rot || 0, '°', 1)}
       <div class="field"><label>Opacity</label><div class="unit" data-u="%"><input type="number" step="5" min="0" max="100" id="iOpac" value="${Math.round((it.opacity ?? 1) * 100)}"></div></div></div>
@@ -641,7 +641,7 @@ async function saveBook(as) {
   if (typeof PBS !== 'undefined' && PBS.live) {
     try {
       let path = !as && PBS.path;
-      if (!path) { const r = await pbsFetch('/api/choose', { kind: 'save', name: safeName() + '.book.json' }); path = r.path; if (!path) return; }
+      if (!path) { path = await choosePath('save', { name: safeName() + '.book.json' }); if (!path) return; }
       await saveToPath(path); toast('Saved'); return;
     } catch (e) { setStatus('Save through the bridge failed: ' + e.message); }
   }
@@ -654,14 +654,22 @@ async function saveBook(as) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = safeName() + '.book.json'; a.click(); setStatus('Downloaded the book file');
 }
 function loadBookObj(o) { book = o; book.defaults = book.defaults || { margin: 10, gap: 4 }; cur = 0; sel = null; swapFrom = null; undoStack = []; redoStack = []; renderAll(); fitZoom(); autosave(); }
+/* native dialog from the bridge; when the computer has none, ask for a typed path */
+async function choosePath(kind, extra) {
+  const r = await pbsFetch('/api/choose', { kind, ...(extra || {}) }); if (!r.nodialog) return r.path;
+  const ask = { folder: 'Type the full path of the photo folder:', save: 'Type the full path to save the book (.book.json):', open: 'Type the full path of the photo book (.book.json):' }[kind];
+  return (prompt(ask, extra && extra.name || '') || '').trim() || null;
+}
+const FILE_MANAGER = /Win/.test(navigator.platform) ? 'Explorer' : /Mac/.test(navigator.platform) ? 'Finder' : 'folder';
+const baseName = p => String(p).split(/[\\/]/).pop();
 async function openBookLive() {
   try {
-    const r = await pbsFetch('/api/choose', { kind: 'open' }); if (!r.path) return;
-    const b = await pbsFetch('/api/read', { path: r.path }); loadBookObj(JSON.parse(b.json)); setPath(b.path); setStatus('Opened ' + b.path.split('/').pop()); await loadBookFolders();
+    const path = await choosePath('open'); if (!path) return;
+    const b = await pbsFetch('/api/read', { path }); loadBookObj(JSON.parse(b.json)); setPath(b.path); setStatus('Opened ' + baseName(b.path)); await loadBookFolders();
   } catch (e) { alert('Could not open that book: ' + e.message); }
 }
 async function openFolderLive() {
-  try { const r = await pbsFetch('/api/choose', { kind: 'folder' }); if (r.path) await loadServerFolder(r.path); }
+  try { const path = await choosePath('folder'); if (path) await loadServerFolder(path); }
   catch (e) { $('#folderInput').click(); }
 }
 async function openBookFile(f) { try { loadBookObj(JSON.parse(await f.text())); fileHandle = null; if (typeof setPath === 'function') setPath(null); setStatus('Opened ' + f.name); } catch (e) { alert('That file is not a photo book: ' + e.message); } }
@@ -710,9 +718,9 @@ async function exportLive(split) {
       else step(94, `Writing ${j.pages || ''} pages into the PDF…`);
     });
     if (j.state === 'error') throw new Error(j.error);
-    step(100, 'Done'); setStatus('PDF saved: ' + j.path.split('/').pop());
+    step(100, 'Done'); setStatus('PDF saved: ' + baseName(j.path));
     const box = xbox(`<div class="xdone">${icon('done')}<h2 style="margin-top:6px">Your PDF is ready</h2><div class="muted">${j.pages} pages · ${j.mb} MB</div><div class="path">${esc(j.path)}</div></div>
-      <div class="btnrow" style="justify-content:center"><button class="btn" id="xFinder">${icon('folder')}Show in Finder</button><button class="btn primary" id="xOpen">Open PDF</button><button class="btn" id="xClose">Close</button></div>`);
+      <div class="btnrow" style="justify-content:center"><button class="btn" id="xFinder">${icon('folder')}Show in ${FILE_MANAGER}</button><button class="btn primary" id="xOpen">Open PDF</button><button class="btn" id="xClose">Close</button></div>`);
     box.querySelector('#xFinder').onclick = () => { PBSExport.reveal(j.path, false); xclose(); };
     box.querySelector('#xOpen').onclick = () => { PBSExport.reveal(j.path, true); xclose(); };
     box.querySelector('#xClose').onclick = xclose;

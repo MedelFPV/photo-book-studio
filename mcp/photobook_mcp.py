@@ -7,10 +7,12 @@ How it works
 - This server sends commands through the bridge; the page runs them with its own code (editor/live.js), so the user
   sees every change at once. While Claude works the window is LOCKED (watch only); `finish` unlocks it (it also
   unlocks by itself 3 minutes after the last command, or when the user presses Esc 3 times).
-- Previews / PDF: a hidden Chrome (Playwright, channel "chrome") draws the same book with the same code.
-Run: uv run -q --no-project --with playwright python mcp/photobook_mcp.py
-Environment: PBS_PORT (8799), PBS_DATA (~/Documents/Photo Book Studio), PBS_APP (/Applications/Photo Book Studio.app),
-PBS_AGENT (com.photobookstudio.bridge), PBS_BOOK_DIRS (extra folders for list_books, separated by ':').
+- Previews / PDF: a hidden Chrome (Playwright: Chrome, else Edge, else Playwright's own Chromium) draws the same
+  book with the same code.
+- macOS, Windows, Linux. If the bridge is not running, this server starts it.
+Run: uv run -q --no-project --with playwright --with pillow --with pillow-heif python mcp/photobook_mcp.py
+Environment: PBS_PORT (8799), PBS_DATA (<Documents>/Photo Book Studio), PBS_CONFIG, PBS_APP (macOS app),
+PBS_BOOK_DIRS (extra folders for list_books, separated by os.pathsep: ':' on macOS / Linux, ';' on Windows).
 """
 import atexit
 import base64
@@ -25,13 +27,12 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mini_mcp import MCPServer, ToolError  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server"))
+import pbs_common as C  # noqa: E402
 
 BRIDGE = "http://127.0.0.1:%s" % os.environ.get("PBS_PORT", "8799")
-DATA = os.path.expanduser(os.environ.get("PBS_DATA", "~/Documents/Photo Book Studio"))
-TOKEN_FILE = os.path.join(DATA, ".token")
-APP = os.environ.get("PBS_APP", "/Applications/Photo Book Studio.app")
-AGENT = os.environ.get("PBS_AGENT", "com.photobookstudio.bridge")
-BOOK_DIRS = [d for d in os.environ.get("PBS_BOOK_DIRS", "").split(":") if d]
+DATA = C.data_dir()
+BOOK_DIRS = [d for d in os.environ.get("PBS_BOOK_DIRS", "").split(os.pathsep) if d]
 
 app = MCPServer("photobook", version="2.0.0", instructions=(
     "Photo Book Studio = a photobook editor (spreads of two pages, e.g. A4: 420x297 mm; a cover with a spine). This "
@@ -53,10 +54,7 @@ app = MCPServer("photobook", version="2.0.0", instructions=(
 
 
 def _token():
-    try:
-        return open(TOKEN_FILE).read().strip()
-    except OSError:
-        return ""
+    return C.read_token()
 
 
 def _http(path, body=None, timeout=120):
@@ -85,24 +83,22 @@ def _bridge_up():
 def _ensure_bridge():
     if _bridge_up():
         return
-    subprocess.run(["launchctl", "kickstart", "-k", "gui/%d/%s" % (os.getuid(), AGENT)], capture_output=True)
-    for _ in range(30):
-        time.sleep(0.3)
-        if _bridge_up():
-            return
-    raise ToolError("The Photo Book Studio bridge is not running (LaunchAgent %s). Log: ~/Library/Logs/PhotoBookStudio/bridge.log" % AGENT)
+    if C.start_bridge() and _bridge_up():
+        return
+    raise ToolError("The Photo Book Studio bridge did not start. Log: %s. Start it by hand: python \"%s\""
+                    % (os.path.join(C.log_dir(), "bridge.log"), os.path.join(C.ROOT, "server", "bridge.py")))
 
 
 def _ensure_window():
     _ensure_bridge()
     if _http("/api/status")["window"].get("connected"):
         return False
-    subprocess.run(["open", APP], capture_output=True)
+    C.open_window()
     for _ in range(60):
         time.sleep(0.5)
         if _http("/api/status")["window"].get("connected"):
             return True
-    raise ToolError("Opened Photo Book Studio, but its window did not connect in 30 s. Is a dialog open in Chrome?")
+    raise ToolError("Opened Photo Book Studio, but its window did not connect in 30 s. Is a dialog open in the browser?")
 
 
 def _cmd(op, args=None, timeout=120):
@@ -134,11 +130,18 @@ def _render_page():
     except ImportError:
         raise ToolError("Playwright is missing. Run the server as: uv run --with playwright python photobook_mcp.py")
     pw = sync_playwright().start()
-    try:
-        browser = pw.chromium.launch(channel="chrome", headless=True)
-    except Exception as e:
+    browser, err = None, None
+    for how in ({"channel": "chrome"}, {"channel": "msedge"}, {"executable_path": C.find_chrome()}, {}):
+        if "executable_path" in how and not how["executable_path"]:
+            continue
+        try:
+            browser = pw.chromium.launch(headless=True, args=C.chrome_flags(), **how)
+            break
+        except Exception as e:
+            err = err or e
+    if not browser:
         pw.stop()
-        raise ToolError("Could not start the hidden Chrome: %s" % e)
+        raise ToolError("Could not start a hidden Chrome. Install Google Chrome, or run: uvx playwright install chromium. (%s)" % err)
     page = browser.new_context(viewport={"width": 1600, "height": 1000}, device_scale_factor=1).new_page()
     page.set_default_timeout(10 * 60 * 1000)
     page.goto(BRIDGE + "/editor/index.html?render=1", wait_until="load")
@@ -229,7 +232,7 @@ SIDE = {"type": "string", "enum": ["L", "R", "both", "spread"], "description": "
 @app.tool("status", "Is the bridge running, is the editor window open, and what book is in it. Does not open the window.")
 def status():
     if not _bridge_up():
-        return {"bridge": "down", "fix": "launchctl kickstart -k gui/%d/%s" % (os.getuid(), AGENT)}
+        return {"bridge": "down", "fix": "Any other tool starts it. By hand: python \"%s\"" % os.path.join(C.ROOT, "server", "bridge.py")}
     st = _http("/api/status")
     return {"bridge": "up", "url": BRIDGE + "/", "window": st["window"], "photo_folders_allowed": st["folders"], "data": st["data"]}
 
