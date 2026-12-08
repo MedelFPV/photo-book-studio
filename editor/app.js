@@ -449,7 +449,7 @@ function renderInspector() {
     <div class="btnrow" style="margin-top:10px"><button class="btn sm" id="lMG">Make even</button></div>
     <div class="note">The values of this page, read from its photos. Change them and the page follows. Shuffle, More and Less keep them.</div></div>`; }
   if (!it) h += `<div class="card"><h3>Add</h3><div class="btnrow"><button class="btn sm" id="aPhoto">${icon('frame')}Photo frame</button><button class="btn sm" id="aText">${icon('text')}Text</button></div>
-    <div class="note">Tips: drag photos from the left onto a frame. <span class="kbd">Double-click</span> a photo to move it in its frame. <span class="kbd">← →</span> change page. <span class="kbd">Cmd Z</span> undo.</div></div>`;
+    <div class="note">Tips: drag photos from the left onto a frame. <span class="kbd">Double-click</span> a photo to move it in its frame. <span class="kbd">← →</span> change page. <span class="kbd">${MOD} Z</span> undo.</div></div>`;
   p.innerHTML = h;
   bindInspector(it);
 }
@@ -660,6 +660,7 @@ async function choosePath(kind, extra) {
   const ask = { folder: 'Type the full path of the photo folder:', save: 'Type the full path to save the book (.book.json):', open: 'Type the full path of the photo book (.book.json):' }[kind];
   return (prompt(ask, extra && extra.name || '') || '').trim() || null;
 }
+const MOD = /Mac|iP/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 const FILE_MANAGER = /Win/.test(navigator.platform) ? 'Explorer' : /Mac/.test(navigator.platform) ? 'Finder' : 'folder';
 const baseName = p => String(p).split(/[\\/]/).pop();
 async function openBookLive() {
@@ -790,6 +791,7 @@ function bridgeUp() { // file:// page: is the live editor (bridge) running?
   return new Promise(r => { const im = new Image(); const t = setTimeout(() => r(false), 900); im.onload = () => { clearTimeout(t); r(true); }; im.onerror = () => { clearTimeout(t); r(false); }; im.src = BRIDGE_URL + '/ping.gif?' + Date.now(); });
 }
 async function boot() {
+  if (MOD !== 'Cmd') document.querySelectorAll('[data-tip*="Cmd"]').forEach(b => { b.dataset.tip = b.dataset.tip.replace(/Cmd/g, 'Ctrl'); });
   if (location.protocol === 'file:' && await bridgeUp()) { // move to the live editor, take the autosave with it once
     const a = localStorage.getItem('pbs-autosave'); let h = '';
     if (a && !localStorage.getItem('pbs-migrated')) { h = '#migrate=' + encodeURIComponent(a); localStorage.setItem('pbs-migrated', '1'); }
