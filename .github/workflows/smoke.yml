@@ -55,8 +55,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          $ErrorActionPreference = "Stop"
           .\windows\install.ps1 -NoClaude
+          $ErrorActionPreference = "Stop"
           Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/ping.gif | Out-Null
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath("Programs")) "Photo Book Studio.lnk"))) { throw "no Start menu shortcut" }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath("Startup")) "Photo Book Studio bridge.lnk"))) { throw "no Startup shortcut" }

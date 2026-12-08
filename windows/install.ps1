@@ -5,7 +5,9 @@
 #  3. adds the "photobook" MCP server to Claude Code, if Claude Code and uv are installed
 # No administrator rights needed. Run it again after you move the folder. Remove everything with uninstall.cmd
 param([switch]$NoClaude)
-$ErrorActionPreference = "Stop"
+# "Continue": in Windows PowerShell 5.1, "Stop" turns any text a program writes to stderr into a fatal error.
+# Every step checks its own result instead.
+$ErrorActionPreference = "Continue"
 $Repo = Split-Path -Parent $PSScriptRoot
 $Ping = "http://127.0.0.1:8799/ping.gif"
 
@@ -14,7 +16,7 @@ function WaitUp { for ($i = 0; $i -lt 40; $i++) { if (Up) { return $true }; Star
 
 # --- Python (the real one, not the Microsoft Store placeholder)
 $Py = $null
-foreach ($c in @(@("py", "-3"), @("python"), @("python3"))) {
+foreach ($c in @(@("python"), @("py", "-3"), @("python3"))) {
   if (-not (Get-Command $c[0] -ErrorAction SilentlyContinue)) { continue }
   $args1 = @(); if ($c.Length -gt 1) { $args1 = $c[1..($c.Length - 1)] }
   try { $p = & $c[0] @args1 -c "import sys; print(sys.executable)" 2>$null } catch { $p = $null }
@@ -34,7 +36,7 @@ $Chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:Pro
 if (-not $Chrome) { Write-Host "Note: Chrome or Edge was not found. The editor and the PDF export need one of them." -ForegroundColor Yellow }
 
 # --- Pillow: thumbnails and HEIC photos
-& $Py -c "import PIL" 2>$null
+& $Py -c "import PIL" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
   Write-Host "• Pillow (makes thumbnails, reads HEIC photos)"
   & $Py -m pip install --user -q pillow pillow-heif
