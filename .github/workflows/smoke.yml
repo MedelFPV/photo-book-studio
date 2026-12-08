@@ -16,7 +16,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       # Chrome as a normal user on GitHub's Ubuntu needs this
-      PBS_CHROME_FLAGS: ${{ runner.os == 'Linux' && '--no-sandbox' || '' }}
+      PBS_CHROME_FLAGS: ${{ startsWith(matrix.os, 'ubuntu') && '--no-sandbox' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
