@@ -181,7 +181,7 @@ const OPS = {
   sheet: a => {
     const i = sheetIndex(a.sheet); const s = book.sheets[i]; const sd = sides(s);
     if (a.show !== false) view(i);
-    return { ...sheetSummary(s, i), halves_mm: { L: sd.L.map(r1), R: sd.R.map(r1) }, background: s.background, margin: book.defaults.margin, gap: book.defaults.gap,
+    return { ...sheetSummary(s, i), halves_mm: { L: sd.L.map(r1), R: sd.R.map(r1) }, background: s.background, spacing_mm: Object.fromEntries(layoutParts(s).map(k => [k, spacingOf(s, k)])),
       note: 'x/y/w/h in mm from the top-left of the whole spread. side L = left page, R = right page. Items are listed back to front.',
       items: s.items.map(it => itemInfo(it, s)) };
   },
@@ -278,8 +278,8 @@ const OPS = {
 
   layout: a => {
     const i = sheetIndex(a.sheet); const s = book.sheets[i];
-    const m = a.margin ?? book.defaults.margin, g = a.gap ?? book.defaults.gap;
     const sideList = a.side === 'both' ? ['L', 'R'] : [a.side || 'R'];
+    const sp0 = spacingOf(s, sideList[0]); const m = a.margin ?? sp0.margin, g = a.gap ?? sp0.gap;
     const all = [];
     let given = a.photos ? a.photos.slice() : null;
     if (given && !given.length) throw new Error('photos is empty. Leave it out to re-arrange the photos already there.');
@@ -321,7 +321,16 @@ const OPS = {
   layout_designs: a => { const i = sheetIndex(a.sheet); const s = book.sheets[i]; const part = partArg(s, a.side); const items = partPhotos(s, part); const box = partBox(s, part); const now = sigOf(items, box);
     return { sheet: s.label, side: part, photos: items.length, designs: designList(arsOf(items), box, book.defaults.gap).map(d => ({ key: d.key, name: d.name, current: sigOf(d.frames, box) === now, frames_mm: d.frames.map(f => [r1(f.x), r1(f.y), r1(f.w), r1(f.h)]) })) }; },
   layout_design: a => { const i = sheetIndex(a.sheet); const s = book.sheets[i]; const part = partArg(s, a.side); view(i); const r = layoutApply(s, part, a.key); return { sheet: s.label, result: r, frames: partPhotos(s, part).map(it => itemInfo(it, s)) }; },
-  tidy: a => { const i = sheetIndex(a.sheet); const s = book.sheets[i]; const m = a.margin ?? book.defaults.margin, g = a.gap ?? book.defaults.gap; const res = {}; for (const k of a.side === 'both' || !a.side ? ['L', 'R'] : [a.side]) res[k] = autoLayout(s, k, a.mode || 'mg', m, g); view(i); return { result: res, _flash: s.items.map(x => x.id) }; },
+  tidy: a => {
+    const i = sheetIndex(a.sheet); const s = book.sheets[i]; const res = {};
+    const parts = a.side === 'both' || !a.side ? layoutParts(s) : [partArg(s, a.side)];
+    for (const k of parts) {
+      const sp = spacingOf(s, k); const m = a.margin ?? sp.margin, g = a.gap ?? sp.gap;
+      res[k] = (a.mode || 'mg') === 'mg' || k === 'spread' ? respace(s, k, m, g) : autoLayout(s, k, a.mode, m, g);
+      res[k] = { result: res[k], ...spacingOf(s, k) };
+    }
+    view(i); return { result: res, _flash: s.items.map(x => x.id) };
+  },
 
   resolution: a => {
     const min = a.min_dpi || 150; const out = []; let checked = 0, notLoaded = 0, empty = 0; const missing = [];
@@ -452,21 +461,41 @@ window.PBSRender = {
   async print(split, dpi, only) {
     const all = book.sheets; if (only && only.length) book.sheets = only.map(i => all[i]);
     try { buildPrint(split); } finally { book.sheets = all; } const byId = new Map(); book.sheets.forEach(s => s.items.forEach(it => byId.set(it.id, it)));
-    let resized = 0;
+    let resized = 0, total = 0;
     for (const d of $$('#print .item.photo')) {   // each photo at the size the print needs (dpi), not the full camera file
       const it = byId.get(d.dataset.id); const im = d.querySelector('img'); const p = it && it.photo; const L = p && libLookup(p.file);
       if (!im || !L || !L.path || !p.crop) continue;
       const pd = photoWH(p); const sc = Math.max(it.w / 25.4 * dpi / p.crop.w / pd[0], it.h / 25.4 * dpi / p.crop.h / pd[1]);
       const long = Math.max(L.w, L.h); if (sc < 0.9) resized++;
       const turn = ((p.rot || 0) % 360 + 360) % 360;
-      im.src = `/photo?p=${encodeURIComponent(L.path)}&max=${sc < 0.9 ? Math.ceil(long * sc) : long}&q=92&up=1` + (turn ? '&turn=' + turn : '') + (p.flip ? '&flip=1' : '');
+      im.src = `/photo?p=${encodeURIComponent(L.path)}&max=${sc < 0.9 ? Math.ceil(long * sc) : long}&q=92&up=1` + (turn ? '&turn=' + turn : '') + (p.flip ? '&flip=1' : '') + (PBS.job ? '&job=' + PBS.job : ''); total++;
       if (turn || p.flip) {   // the copy is already turned / mirrored: draw it straight
         const mmPx = 96 / 25.4; const W = it.w * mmPx / p.crop.w, H = it.h * mmPx / p.crop.h;
         Object.assign(im.style, { width: W + 'px', height: H + 'px', left: -p.crop.x * W + 'px', top: -p.crop.y * H + 'px', transform: '' });
       }
     }
+    if (PBS.job) pbsFetch('/api/jobinfo', { id: PBS.job, total, pages: $$('#print .psheet').length }).catch(() => {});
     await waitImages($('#print')); return { pages: $$('#print .psheet').length, resized };
   },
+};
+
+/* export job: the bridge opened this page in a hidden Chrome that saves it as PDF when it is drawn */
+async function runJob() {
+  const id = new URLSearchParams(location.search).get('job'); if (!id) return; PBS.job = id;
+  try { const d = await pbsFetch('/api/job?id=' + encodeURIComponent(id)); PBSRender.setup(d.state); await PBSRender.print(d.split, d.dpi, null); await pbsFetch('/api/jobinfo', { id, ready: true }); }
+  catch (e) { pbsFetch('/api/jobinfo', { id, error: String(e.message || e) }).catch(() => {}); }
+}
+/* the editor asks the bridge to export, then shows progress */
+const PBSExport = {
+  async start(split, onStep) {
+    const st = OPS.state(); if (st.blob_photos) throw new Error(st.blob_photos + ' photos were added with "Add photos" and are not in a folder. Use "Open folder" for them.');
+    const { id } = await pbsFetch('/api/export', { state: st, split, dpi: 300 });
+    for (;;) {
+      await sleep(400); const j = await pbsFetch('/api/export?id=' + id); onStep(j);
+      if (j.state === 'done' || j.state === 'error') return j;
+    }
+  },
+  reveal(path, open) { return pbsFetch('/api/reveal', { path, open: !!open }); },
 };
 
 /* ---------------- start ---------------- */

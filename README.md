@@ -14,13 +14,19 @@ You see every change live in the window, with animations, and each change is one
   - **Shuffle** — a new collage for the same photos (rows, columns, grid, big photo + small ones, halves…).
     Frames glide to their new places.
   - **Layouts tab** — every design that fits the photos of the page, with a small preview. Click one to apply it.
+  - **Margins and gaps** — the bar's spacing button (and the right panel) shows each page's real margin and gap.
+    Change them and the page follows at once. Shuffle, More, Less and Layouts keep them.
 - **Photo toolbar** (click a photo): remove the photo from the frame, swap with another photo (also on other pages),
   zoom in / out, fit the whole photo in the frame, move the photo inside the frame, rotate left / right, mirror, delete.
+- **Text and art toolbar**: align text left / centre / right, rotate 90° left / right, centre on the page, duplicate,
+  front / back, delete.
 - **Photo library** — open a folder, search, filter used / not used, drag photos onto frames, double-click to place.
 - **Print quality check** — every photo shows its real DPI; under 150 dpi is marked red.
 - **Text and art** — fonts (included, open licence), colour, align, opacity, layer order.
 - **Undo / redo** for everything, autosave, snap guides, keyboard shortcuts.
-- **Export PDF** — one PDF at the exact size, with full-resolution photos.
+- **Export PDF** — a check first (empty frames, low-resolution photos), then a progress bar. The PDF is made in a
+  hidden Chrome at 300 dpi, with the exact page sizes, and saved in `~/Documents/Photo Book Studio/Exports/`.
+  No print dialog. (Without the bridge, the editor uses Chrome's print window instead.)
 
 ## Requirements
 

@@ -169,7 +169,30 @@ function designList(ars, box, gap) {
 function sigOf(frames, box) { return frames.map(f => [f.x - box.x, f.y - box.y, f.w, f.h].map(v => Math.round(v / 4)).join(',')).sort().join('|'); }
 
 /* ---------------- apply a design to a page part ---------------- */
-function partBox(s, part) { return contentBox(s, part, book.defaults.margin); }
+/* ---------------- margins + gaps of one page part ----------------
+   Read from the photos on the page (so the panel shows what you see), else the values last set for that part,
+   else the book defaults. Shuffle / More / Less / Layouts keep them. */
+function partRange(s, part) { return part === 'spread' ? [0, s.w] : sides(s)[part]; }
+const half = v => Math.round(v * 2) / 2;
+function measureSpacing(s, part) {
+  const fs = partPhotos(s, part).filter(f => !f.rot); if (!fs.length) return null;
+  const [x0, x1] = partRange(s, part); const b = bbox(fs);
+  const margin = Math.max(0, half(Math.min(b.x - x0, b.y, x1 - (b.x + b.w), s.h - (b.y + b.h))));
+  let gap = Infinity;
+  for (const a of fs) for (const c of fs) {
+    if (a === c) continue;
+    const oy = Math.min(a.y + a.h, c.y + c.h) - Math.max(a.y, c.y), ox = Math.min(a.x + a.w, c.x + c.w) - Math.max(a.x, c.x);
+    if (oy > 2) { const g = c.x - (a.x + a.w); if (g > -0.6) gap = Math.min(gap, g); }
+    if (ox > 2) { const g = c.y - (a.y + a.h); if (g > -0.6) gap = Math.min(gap, g); }
+  }
+  return { margin, gap: gap === Infinity ? null : Math.max(0, half(gap)) };
+}
+function spacingOf(s, part) {
+  const st = (s.spacing || {})[part] || {}; const m = measureSpacing(s, part) || {};
+  return { margin: m.margin ?? st.margin ?? book.defaults.margin, gap: m.gap ?? st.gap ?? book.defaults.gap };
+}
+function keepSpacing(s, part, sp) { s.spacing = s.spacing || {}; s.spacing[part] = { margin: sp.margin, gap: sp.gap }; }
+function partBox(s, part, sp) { return contentBox(s, part, (sp || spacingOf(s, part)).margin); }
 function arsOf(srcs) { return srcs.map(x => { const d = x.L ? [x.L.w, x.L.h] : photoWH(x.photo || x); return d ? d[0] / d[1] : 1.5; }); }
 /* put items (kept, so their ids stay) into frames, in the given order */
 function placeItems(items, frames) {
@@ -191,11 +214,12 @@ const lastShuffle = new Map();   // sheet+part -> last design key, so the next S
 /* Shuffle: a different collage. Tries many photo orders x designs, keeps the ones with little crop, picks one at random. */
 function layoutShuffle(s, part) {
   const items = partPhotos(s, part); if (!items.length) return 'No photos on this page.';
-  const box = partBox(s, part); const nowGeo = sigOf(items, box); const nowOrder = items.map(x => x.id).join();
+  const sp = spacingOf(s, part); keepSpacing(s, part, sp);
+  const box = partBox(s, part, sp); const nowGeo = sigOf(items, box); const nowOrder = items.map(x => x.id).join();
   const cands = [];
   for (let t = 0; t < (items.length > 1 ? 16 : 1); t++) {
     const order = t === 0 ? items : shuffleArr(items); const ars = arsOf(order);
-    for (const d of designList(ars, box, book.defaults.gap)) {
+    for (const d of designList(ars, box, sp.gap)) {
       const geo = sigOf(d.frames, box);
       if (geo === nowGeo && order.map(x => x.id).join() === nowOrder) continue;
       cands.push({ d, order, geo, cost: cropCost(d.frames, ars) });
@@ -215,31 +239,44 @@ function layoutShuffle(s, part) {
 }
 /* More: one more photo frame (empty, or with the photo given) */
 function layoutMore(s, part, file) {
-  const items = partPhotos(s, part);
+  const items = partPhotos(s, part); const sp = spacingOf(s, part); keepSpacing(s, part, sp);
   const it = { id: uid(), type: 'photo', x: 0, y: 0, w: 10, h: 10, rot: 0, photo: { file: null } };
   if (file) { const L = libLookup(file); if (L) it.photo = { file: L.rel }; }
   s.items.push(it);
-  const all = [...items, it]; const box = partBox(s, part);
-  const d = designList(arsOf(all), box, book.defaults.gap)[0];
+  const all = [...items, it]; const box = partBox(s, part, sp);
+  const d = designList(arsOf(all), box, sp.gap)[0];
   placeItems(all, d.frames); if (it.photo.file) cropFor(it);
   return { msg: `${partName(part)}: ${all.length} photo frames`, id: it.id };
 }
 /* Less: one frame fewer (an empty frame first, else the smallest photo). The photo stays in the library. */
 function layoutLess(s, part, id) {
   const items = partPhotos(s, part); if (!items.length) return 'No photo frames on this page.';
+  const sp = spacingOf(s, part); keepSpacing(s, part, sp);
   let gone = id ? items.find(x => x.id === id) : null;
   if (!gone) gone = items.find(x => !(x.photo && (x.photo.file || x.photo.placeholder))) || items.slice().sort((a, b) => a.w * a.h - b.w * b.h)[0];
   s.items = s.items.filter(x => x !== gone); if (sel === gone.id) sel = null;
   const rest = items.filter(x => x !== gone);
-  if (rest.length) placeItems(rest, designList(arsOf(rest), partBox(s, part), book.defaults.gap)[0].frames);
+  if (rest.length) placeItems(rest, designList(arsOf(rest), partBox(s, part, sp), sp.gap)[0].frames);
   return `${partName(part)}: ${rest.length} photo frame${rest.length === 1 ? '' : 's'}`;
 }
 /* a design picked by key (Layouts panel) */
 function layoutApply(s, part, key) {
   const items = partPhotos(s, part); if (!items.length) return 'No photos on this page.';
-  const box = partBox(s, part); const d = designList(arsOf(items), box, book.defaults.gap).find(x => x.key === key);
+  const sp = spacingOf(s, part); keepSpacing(s, part, sp);
+  const box = partBox(s, part, sp); const d = designList(arsOf(items), box, sp.gap).find(x => x.key === key);
   if (!d) return 'That design does not fit these photos.';
   placeItems(items, d.frames); return `${partName(part)}: ${d.name.toLowerCase()}`;
+}
+
+/* new margin / gap for a part, same collage (photos keep order and shape). Falls back to the closest design. */
+function respace(s, part, margin, gap) {
+  const sp = { margin: Math.max(0, margin), gap: Math.max(0, gap) }; keepSpacing(s, part, sp);
+  const items = partPhotos(s, part); if (!items.length) return 'saved for new photos';
+  const [x0, x1] = partRange(s, part); const box = { x: x0 + sp.margin, y: sp.margin, w: x1 - x0 - 2 * sp.margin, h: s.h - 2 * sp.margin };
+  const fs = items.filter(f => !f.rot); const out = [];
+  if (fs.length === items.length && lay(fs, box, out, fs.length > 1 ? sp.gap : 0)) { for (const [f, t] of out) { const ow = f.w, oh = f.h; Object.assign(f, t); refit(f, ow, oh); } return 'margins and gaps set'; }
+  const now = sigOf(items, bbox(items)); const ds = designList(arsOf(items), box, sp.gap);
+  placeItems(items, (ds.find(d => sigOf(d.frames, bbox(d.frames)) === now) || ds[0]).frames); return 'margins and gaps set (new layout)';
 }
 
 /* ---------------- animation: every frame glides from its old place to the new one ---------------- */

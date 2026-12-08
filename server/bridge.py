@@ -17,6 +17,10 @@ import json
 import os
 import secrets
 import socketserver
+import shutil
+import urllib.request
+import socket
+import base64
 import struct
 import subprocess
 import sys
@@ -437,6 +441,198 @@ def choose(kind, prompt="", name="", folder=""):
     return osa('tell application "System Events"\nactivate\nset p to %s\nend tell\nreturn p' % s)
 
 
+# ------------------------------------------------------------------ PDF export (hidden Chrome, no print dialog)
+JOBS = {}
+CHROMES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+           os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+           "/Applications/Chromium.app/Contents/MacOS/Chromium",
+           "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+           "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"]
+
+
+def _chrome():
+    return next((c for c in CHROMES if os.path.exists(c)), None)
+
+
+def _safe_name(t):
+    return "".join(c for c in (t or "photobook") if c.isalnum() or c in " -_.,()&'").strip() or "photobook"
+
+
+def _free(path):
+    base, ext = os.path.splitext(path)
+    n = 2
+    while os.path.exists(path):
+        path = "%s %d%s" % (base, n, ext)
+        n += 1
+    return path
+
+
+class CDP:
+    """A very small Chrome DevTools Protocol client (one page, text frames), standard library only."""
+
+    def __init__(self, ws_url):
+        u = urllib.parse.urlsplit(ws_url)
+        self.sock = socket.create_connection((u.hostname, u.port), timeout=120)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall(("GET %s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (u.path, u.hostname, u.port, key)).encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            c = self.sock.recv(1)
+            if not c:
+                raise OSError("DevTools closed the connection")
+            head += c
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise OSError("DevTools refused the connection")
+        self.n = 0
+
+    def _recv_exact(self, n):
+        buf = b""
+        while len(buf) < n:
+            c = self.sock.recv(min(1 << 20, n - len(buf)))
+            if not c:
+                raise OSError("DevTools closed the connection")
+            buf += c
+        return buf
+
+    def _frame(self):
+        b1, b2 = self._recv_exact(2)
+        n = b2 & 0x7F
+        if n == 126:
+            n = struct.unpack(">H", self._recv_exact(2))[0]
+        elif n == 127:
+            n = struct.unpack(">Q", self._recv_exact(8))[0]
+        if b2 & 0x80:
+            mask = self._recv_exact(4)
+            data = bytearray(self._recv_exact(n))
+            for i in range(n):
+                data[i] ^= mask[i % 4]
+            data = bytes(data)
+        else:
+            data = self._recv_exact(n)
+        return b1 & 0x80, b1 & 0x0F, data
+
+    def _message(self):
+        parts = []
+        while True:
+            fin, op, data = self._frame()
+            if op == 8:
+                raise OSError("DevTools closed the connection")
+            if op in (0, 1, 2):
+                parts.append(data)
+                if fin:
+                    return b"".join(parts)
+
+    def send(self, method, params=None):
+        self.n += 1
+        raw = json.dumps({"id": self.n, "method": method, "params": params or {}}).encode()
+        head = bytearray([0x81])
+        if len(raw) < 126:
+            head.append(0x80 | len(raw))
+        elif len(raw) < 65536:
+            head.append(0x80 | 126)
+            head += struct.pack(">H", len(raw))
+        else:
+            head.append(0x80 | 127)
+            head += struct.pack(">Q", len(raw))
+        mask = os.urandom(4)
+        self.sock.sendall(bytes(head) + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(raw)))
+        while True:
+            m = json.loads(self._message())
+            if m.get("id") == self.n:
+                if "error" in m:
+                    raise OSError("%s: %s" % (method, m["error"].get("message")))
+                return m.get("result", {})
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def start_export(state, split, dpi):
+    chrome = _chrome()
+    if not chrome:
+        raise OSError("Google Chrome was not found")
+    jid = uuid.uuid4().hex[:12]
+    title = (state.get("book") or {}).get("title")
+    out = _free(os.path.join(DATA, "Exports", _safe_name(title) + (" single pages" if split else "") + ".pdf"))
+    JOBS[jid] = {"id": jid, "state": "starting", "done": 0, "total": 0, "pages": 0, "path": out, "error": None,
+                 "ready": False, "data": {"state": state, "split": bool(split), "dpi": int(dpi or 300)}, "t": time.time()}
+
+    def run():
+        j = JOBS[jid]
+        prof = os.path.join(CACHE, "export-chrome")
+        tmp = os.path.join(CACHE, "export-%s.pdf" % jid)
+        portfile = os.path.join(prof, "DevToolsActivePort")
+        try:
+            os.remove(portfile)
+        except OSError:
+            pass
+        proc = subprocess.Popen([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+                                 "--no-default-browser-check", "--window-size=1600,1000", "--remote-debugging-port=0", "--user-data-dir=" + prof,
+                                 "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        cdp = None
+        try:
+            for _ in range(150):
+                if os.path.exists(portfile) and open(portfile).read().strip():
+                    break
+                time.sleep(0.1)
+            port = int(open(portfile).read().split()[0])
+            pages = json.loads(urllib.request.urlopen("http://127.0.0.1:%d/json/list" % port, timeout=10).read())
+            page = next(t for t in pages if t.get("type") == "page")
+            cdp = CDP(page["webSocketDebuggerUrl"])
+            j["state"] = "rendering"
+            cdp.send("Page.navigate", {"url": "http://127.0.0.1:%d/editor/index.html?render=1&job=%s" % (PORT, jid)})
+            t0 = time.time()
+            while not j.get("ready") and not j.get("error"):
+                if time.time() - t0 > 1800:
+                    raise OSError("The pages took more than 30 minutes to draw")
+                time.sleep(0.25)
+            if j.get("error"):
+                raise OSError(j["error"])
+            j["state"] = "writing"
+            r = cdp.send("Page.printToPDF", {"printBackground": True, "preferCSSPageSize": True, "transferMode": "ReturnAsStream"})
+            with open(tmp, "wb") as f:
+                while True:
+                    c = cdp.send("IO.read", {"handle": r["stream"], "size": 8 * 1024 * 1024})
+                    d = c.get("data", "")
+                    f.write(base64.b64decode(d) if c.get("base64Encoded") else d.encode("latin-1"))
+                    if c.get("eof"):
+                        break
+            cdp.send("IO.close", {"handle": r["stream"]})
+            os.makedirs(os.path.dirname(j["path"]), exist_ok=True)
+            shutil.move(tmp, j["path"])
+            j.update(state="done", mb=round(os.path.getsize(j["path"]) / 1e6, 1))
+            log("export", j["path"], j["mb"], "MB")
+        except Exception as e:
+            j.update(state="error", error=str(e))
+            log("export error", repr(e))
+        finally:
+            if cdp:
+                try:
+                    cdp.send("Browser.close")
+                except Exception:
+                    pass
+                cdp.close()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            j.pop("data", None)
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    threading.Thread(target=run, daemon=True).start()
+    return jid
+
+
+def job_public(j):
+    return {k: v for k, v in j.items() if k != "data"}
+
+
 # ------------------------------------------------------------------ HTTP
 
 
@@ -502,6 +698,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._send(403, {"error": "bad token"})
             if p == "/api/poll":
                 return self._send(200, HUB.poll(q.get("cid", "?"), float(q.get("boot", 0)), q.get("title", "")))
+            if p == "/api/export":
+                j = JOBS.get(q.get("id", ""))
+                return self._send(200, job_public(j)) if j else self._send(404, {"error": "no such export"})
+            if p == "/api/job":
+                j = JOBS.get(q.get("id", ""))
+                return self._send(200, j["data"]) if j and j.get("data") else self._send(404, {"error": "no such job"})
             if p == "/api/status":
                 return self._send(200, {"ok": True, "window": HUB.window(), "root": ROOT, "data": DATA,
                                         "folders": load_state()["folders"]})
@@ -520,6 +722,9 @@ class H(http.server.BaseHTTPRequestHandler):
         return self._file(full, cache=cache)
 
     def _photo(self, q):
+        j = JOBS.get(q.get("job", ""))
+        if j:
+            j["done"] += 1
         path = q.get("p", "")
         if not path or os.path.splitext(path)[1].lower() not in IMG_EXT or not allowed(path) or not os.path.isfile(path):
             return self._send(404, {"error": "photo not found or folder not allowed"})
@@ -548,6 +753,19 @@ class H(http.server.BaseHTTPRequestHandler):
         except Exception:
             return self._send(400, {"error": "bad json"})
         try:
+            if p == "/api/export":
+                return self._send(200, {"id": start_export(b["state"], b.get("split"), b.get("dpi", 300))})
+            if p == "/api/jobinfo":
+                j = JOBS.get(b.get("id", ""))
+                if j:
+                    j.update({k: b[k] for k in ("total", "pages", "error", "ready") if k in b})
+                return self._send(200, {"ok": True})
+            if p == "/api/reveal":
+                path = os.path.realpath(b.get("path", ""))
+                if not path.startswith(os.path.realpath(os.path.join(DATA, "Exports")) + os.sep) or not os.path.exists(path):
+                    return self._send(403, {"error": "only files in the Exports folder"})
+                subprocess.Popen(["open", path] if b.get("open") else ["open", "-R", path])
+                return self._send(200, {"ok": True})
             if p == "/api/result":
                 HUB.result(b.get("id"), b.get("res") or {"ok": False, "error": "empty"})
                 return self._send(200, {"ok": True})

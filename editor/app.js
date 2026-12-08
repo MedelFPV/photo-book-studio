@@ -211,7 +211,15 @@ function renderSheet() {
     bar.innerHTML = `<span class="lab">${part === 'spread' ? 'Spread' : s.kind === 'cover' ? (part === 'L' ? 'Back' : 'Front') : part === 'L' ? 'Left' : 'Right'}</span>
       <button class="ib" data-act="less" data-tip="One photo frame less" ${n ? '' : 'disabled'}>${icon('minus')}</button><span class="n" data-tip="Photo frames on this page">${n}</span>
       <button class="ib" data-act="more" data-tip="One photo frame more">${icon('plus')}</button>
-      <button class="sh" data-act="shuffle" data-tip="A new collage with the same photos" ${n ? '' : 'disabled'}>${icon('shuffle')}Shuffle</button>`;
+      <button class="sh" data-act="shuffle" data-tip="A new collage with the same photos" ${n ? '' : 'disabled'}>${icon('shuffle')}Shuffle</button>
+      <button class="ib ${spOpen === part ? 'on' : ''}" data-act="space" data-tip="Margins and gaps">${icon('pad')}</button>`;
+    if (spOpen === part) {
+      const sp = spacingOf(s, part); const pop = document.createElement('div'); pop.className = 'spop'; pop.dataset.part = part; pop.style.left = bar.style.left;
+      pop.innerHTML = `<div class="row"><span>Margin</span><input type="range" min="0" max="40" step="0.5" data-k="margin" value="${sp.margin}"><div class="unit" data-u="mm"><input type="number" min="0" step="0.5" data-k="margin" value="${sp.margin}"></div></div>
+        <div class="row"><span>Gap</span><input type="range" min="0" max="20" step="0.5" data-k="gap" value="${sp.gap}"><div class="unit" data-u="mm"><input type="number" min="0" step="0.5" data-k="gap" value="${sp.gap}"></div></div>
+        <div class="hint">Margin = space to the page edge. Gap = space between photos. Shuffle, More and Less keep them.</div>`;
+      host.appendChild(pop); bindSpacing(pop, () => [part]);
+    }
     host.appendChild(bar);
   }
   drawSelection();
@@ -219,6 +227,7 @@ function renderSheet() {
 function onLayoutBar(e) {
   const b = e.target.closest('.lbar [data-act]'); if (!b || b.disabled) return;
   const part = b.closest('.lbar').dataset.part; const s = sheet(); layPart = part;
+  if (b.dataset.act === 'space') { spOpen = spOpen === part ? null : part; renderSheet(); return; }
   if (b.dataset.act === 'shuffle') act(() => layoutShuffle(s, part));
   if (b.dataset.act === 'more') act(() => layoutMore(s, part));
   if (b.dataset.act === 'less') act(() => layoutLess(s, part, sel && partPhotos(s, part).some(x => x.id === sel) && !(findItem(sel).photo || {}).file ? sel : null));
@@ -233,6 +242,27 @@ function drawSelection() {
     ov.appendChild(b);
   }
   drawTool();
+}
+
+/* live margin / gap inputs (page-bar popover and the right panel): every change re-spaces the page at once */
+let spOpen = null, spPart = null;
+function bindSpacing(root, parts) {
+  let snap = false;
+  for (const ev of ['mousedown', 'click', 'dblclick', 'wheel']) root.addEventListener(ev, e => e.stopPropagation());
+  root.addEventListener('input', e => {
+    const k = e.target.dataset.k; if (!k) return; const v = Math.max(0, parseFloat(e.target.value) || 0);
+    if (!snap) { snapshot(); snap = true; }
+    root.querySelectorAll(`[data-k="${k}"]`).forEach(x => { if (x !== e.target) x.value = v; });
+    const s = sheet(); for (const part of parts()) { const sp = spacingOf(s, part); sp[k] = v; respace(s, part, sp.margin, sp.gap); }
+    liveDraw(); clearTimeout(bindSpacing.t); bindSpacing.t = setTimeout(() => { snap = false; autosave(); renderStrip(); }, 600);
+  });
+}
+function liveDraw() {   // redraw the page without rebuilding the inputs the user is typing in
+  const host = $('#sheethost'); const keep = host && host.querySelector('.spop');
+  if (keep) keep.remove(); const r = document.activeElement;
+  renderSheet(); if (keep) { const fresh = $('#sheethost .spop'); if (fresh) fresh.replaceWith(keep); }
+  if (r && r.isConnected) r.focus();
+  const pk = $('#inspector .spcard'); if (pk && !pk.contains(document.activeElement)) renderInspector();
 }
 
 /* ---------- floating toolbar of the selected item ---------- */
@@ -255,14 +285,19 @@ function drawTool() {
     }
     h += sep + b('del', 'trash', 'Delete the frame (Delete key)', 'danger');
   } else {
+    if (it.type === 'text') { const al = it.text.align || 'left'; h += b('al-left', 'al', 'Align text left', al === 'left' ? 'on' : '') + b('al-center', 'ac', 'Align text centre', al === 'center' ? 'on' : '') + b('al-right', 'ar', 'Align text right', al === 'right' ? 'on' : '') + sep; }
+    h += b('irotl', 'rotl', 'Rotate left (90°)') + b('irotr', 'rotr', 'Rotate right (90°)');
     if (it.type === 'art') h += b('mirror', 'mirror', 'Mirror', it.art.flip ? 'on' : '');
+    h += b('hcenter', 'hc', 'Centre on the page (left to right)') + b('vcenter', 'vc', 'Centre on the page (top to bottom)') + sep;
     h += b('dup', 'copy', 'Duplicate') + b('front', 'front', 'Bring to front') + b('back', 'back', 'Send to back') + sep + b('del', 'trash', 'Delete (Delete key)', 'danger');
   }
   if (t.dataset.html !== h) { t.innerHTML = h; t.dataset.html = h; }
   t.classList.add('on'); t.style.visibility = dragging ? 'hidden' : '';
   const s = sheet(); const W = t.offsetWidth || 300;
+  const ra = (it.rot || 0) * Math.PI / 180, bw = Math.abs(it.w * Math.cos(ra)) + Math.abs(it.h * Math.sin(ra)), bh = Math.abs(it.w * Math.sin(ra)) + Math.abs(it.h * Math.cos(ra));
+  const top = it.y + it.h / 2 - bh / 2, bot = top + bh;   // the box as you see it (turned items too)
   let x = (it.x + it.w / 2) * zoom; x = clamp(x, W / 2 + 4, s.w * zoom - W / 2 - 4);
-  let y = it.y * zoom - 52; if (y < 6) y = it.y * zoom + 10; if (y > s.h * zoom - 50) y = s.h * zoom - 50;
+  let y = top * zoom - 52; if (y < 6) y = Math.min(bot * zoom + 10, s.h * zoom - 50); if (y < 6) y = 6;
   t.style.left = x + 'px'; t.style.top = y + 'px';
 }
 function onTool(e) {
@@ -280,6 +315,11 @@ function onTool(e) {
     case 'move': cropMode = !cropMode; if (cropMode && p.fit) { snapshot(); p.fit = false; cropFor(it, [0.5, 0.5]); renderSheet(); } drawSelection(); renderInspector(); break;
     case 'rotl': case 'rotr': act(() => { p.rot = (((p.rot || 0) + (a === 'rotr' ? 90 : -90)) % 360 + 360) % 360; cropFor(it, [0.5, 0.5]); }); break;
     case 'mirror': act(() => { if (it.type === 'art') it.art.flip = !it.art.flip; else p.flip = !p.flip; }); break;
+    case 'al-left': case 'al-center': case 'al-right': act(() => { it.text.align = a.slice(3); }); break;
+    case 'irotl': case 'irotr': act(() => { let r = (it.rot || 0) + (a === 'irotr' ? 90 : -90); r = ((r % 360) + 540) % 360 - 180; it.rot = r === -180 ? 180 : r; }); break;
+    case 'hcenter': act(() => { const s = sheet(); const sd = sides(s); const cx = it.x + it.w / 2; const side = s.kind === 'cover' && Math.abs(cx - s.w / 2) < s.spine ? null : cx < s.w / 2 ? 'L' : 'R';
+      const [x0, x1] = side ? sd[side] : [0, s.w]; it.x = (x0 + x1) / 2 - it.w / 2; }, 'Centred on the page'); break;
+    case 'vcenter': act(() => { it.y = sheet().h / 2 - it.h / 2; }, 'Centred on the page'); break;
     case 'dup': duplicateSel(); break;
     case 'front': act(() => { const arr = sheet().items; arr.push(arr.splice(arr.indexOf(it), 1)[0]); }); break;
     case 'back': act(() => { const arr = sheet().items; arr.unshift(arr.splice(arr.indexOf(it), 1)[0]); }); break;
@@ -351,8 +391,8 @@ function renderLayouts() {
   $('#layLess').disabled = !items.length; $('#layShuffle').disabled = !items.length; $('#layMore').disabled = !layPart;
   const g = $('#laygrid');
   if (!items.length) { g.innerHTML = '<div class="empty-note">This page has no photo frames.<br>Click <b>+</b> to add one, or drag photos onto the page.</div>'; return; }
-  const box = partBox(s, layPart); const now = sigOf(items, box);
-  g.innerHTML = designList(arsOf(items), box, book.defaults.gap).map(d => `<div class="design ${sigOf(d.frames, box) === now ? 'on' : ''}" data-k="${d.key}">${designSVG(d.frames, box, Math.min(104, 92 * box.w / box.h))}<span>${d.name}</span></div>`).join('');
+  const sp = spacingOf(s, layPart); const box = partBox(s, layPart, sp); const now = sigOf(items, box);
+  g.innerHTML = designList(arsOf(items), box, sp.gap).map(d => `<div class="design ${sigOf(d.frames, box) === now ? 'on' : ''}" data-k="${d.key}">${designSVG(d.frames, box, Math.min(104, 92 * box.w / box.h))}<span>${d.name}</span></div>`).join('');
 }
 
 /* ---------- inspector (right panel) ---------- */
@@ -397,12 +437,17 @@ function renderInspector() {
     h += `<div class="card"><div class="big">${esc(s.label[0].toUpperCase() + s.label.slice(1))}</div><div class="muted small">${s.w} × ${s.h} mm${s.kind === 'cover' ? ` · spine ${s.spine} mm` : ''} · ${ph.length} photo frame${ph.length === 1 ? '' : 's'}</div></div>
       <div class="card"><h3>Background</h3><div class="swatches">${SWATCHES.map(c => `<span class="sw ${c === (s.background.color || '').toLowerCase() ? 'on' : ''}" data-c="${c}" style="background:${c}"></span>`).join('')}<input type="color" id="sBg" value="${s.background.color || '#ffffff'}" data-tip="Any colour"></div></div>`;
   }
-  h += `<div class="card"><h3>Margins &amp; gaps</h3>
-    <div class="fgrid"><div class="field"><label>Margin</label><div class="unit" data-u="mm"><input type="number" id="lMargin" value="${book.defaults.margin}" step="0.5" min="0"></div></div>
-    <div class="field"><label>Gap</label><div class="unit" data-u="mm"><input type="number" id="lGap" value="${book.defaults.gap}" step="0.5" min="0"></div></div></div>
-    <div class="seg" id="lSide" style="margin:10px 0 8px"><button data-v="L">Left</button><button data-v="R">Right</button><button data-v="B" class="on">Both</button></div>
-    <div class="btnrow"><button class="btn sm primary" id="lMG">Even margins + gaps</button><button class="btn sm" id="lG">Gaps</button><button class="btn sm" id="lM">Margins</button></div>
-    <div class="note">For photos in rows and columns. Photos keep their order and shape. Less / More / Shuffle use these values too.</div></div>`;
+  { const parts = layoutParts(s); const choices = parts.length > 1 ? [...parts, 'both'] : parts;
+    if (!choices.includes(spPart)) spPart = it && parts.includes(sideOf(s, it)) ? sideOf(s, it) : choices[choices.length - 1];
+    const tgt = spPart === 'both' ? parts : [spPart]; const vs = tgt.map(k => spacingOf(s, k));
+    const same = k => vs.every(v => v[k] === vs[0][k]); const val = k => same(k) ? vs[0][k] : '';
+    const nm = k => k === 'both' ? 'Both' : k === 'spread' ? 'Spread' : s.kind === 'cover' ? (k === 'L' ? 'Back' : 'Front') : k === 'L' ? 'Left' : 'Right';
+    h += `<div class="card spcard"><h3>Margins &amp; gaps</h3>
+    ${choices.length > 1 ? `<div class="seg" id="lSide" style="margin-bottom:10px">${choices.map(k => `<button data-v="${k}" class="${k === spPart ? 'on' : ''}">${nm(k)}</button>`).join('')}</div>` : ''}
+    <div class="fgrid"><div class="field"><label>Margin</label><div class="unit" data-u="mm"><input type="number" data-k="margin" value="${val('margin')}" placeholder="mixed" step="0.5" min="0"></div></div>
+    <div class="field"><label>Gap</label><div class="unit" data-u="mm"><input type="number" data-k="gap" value="${val('gap')}" placeholder="mixed" step="0.5" min="0"></div></div></div>
+    <div class="btnrow" style="margin-top:10px"><button class="btn sm" id="lMG">Make even</button></div>
+    <div class="note">The values of this page, read from its photos. Change them and the page follows. Shuffle, More and Less keep them.</div></div>`; }
   if (!it) h += `<div class="card"><h3>Add</h3><div class="btnrow"><button class="btn sm" id="aPhoto">${icon('frame')}Photo frame</button><button class="btn sm" id="aText">${icon('text')}Text</button></div>
     <div class="note">Tips: drag photos from the left onto a frame. <span class="kbd">Double-click</span> a photo to move it in its frame. <span class="kbd">← →</span> change page. <span class="kbd">Cmd Z</span> undo.</div></div>`;
   p.innerHTML = h;
@@ -429,13 +474,13 @@ function bindInspector(it) {
   on('bDel', 'click', deleteSel);
   $$('#inspector .sw').forEach(sw => sw.onclick = () => act(() => { sheet().background.color = sw.dataset.c; }));
   on('sBg', 'change', e => act(() => { sheet().background.color = e.target.value; }));
-  let side = 'B';
-  if (it) { const s = sheet(); side = sideOf(s, it) === 'L' ? 'L' : sideOf(s, it) === 'R' ? 'R' : 'B'; }
-  $$('#lSide button').forEach(b => { b.classList.toggle('on', b.dataset.v === side); b.onclick = () => { side = b.dataset.v; $$('#lSide button').forEach(x => x.classList.toggle('on', x === b)); }; });
-  const vals = () => { book.defaults.margin = Math.max(0, parseFloat($('#lMargin').value) || 0); book.defaults.gap = Math.max(0, parseFloat($('#lGap').value) || 0); };
-  on('lMargin', 'change', () => { vals(); autosave(); }); on('lGap', 'change', () => { vals(); autosave(); });
-  const tidy = mode => act(() => { vals(); return (side === 'B' ? ['L', 'R'] : [side]).map(k => (k === 'L' ? 'Left: ' : 'Right: ') + autoLayout(sheet(), k, mode, book.defaults.margin, book.defaults.gap)).join(' · '); });
-  on('lMG', 'click', () => tidy('mg')); on('lG', 'click', () => tidy('g')); on('lM', 'click', () => tidy('m'));
+  const card = $('#inspector .spcard');
+  if (card) {
+    $$('#lSide button').forEach(b => b.onclick = () => { spPart = b.dataset.v; renderInspector(); });
+    const tgt = () => spPart === 'both' ? layoutParts(sheet()) : [spPart];
+    bindSpacing(card, tgt);
+    on('lMG', 'click', () => act(() => { const s = sheet(); return tgt().map(k => { const sp = spacingOf(s, k); return respace(s, k, sp.margin, sp.gap); })[0]; }, 'Margins and gaps made even'));
+  }
   on('aPhoto', 'click', () => addItem('photo'));
   on('aText', 'click', () => addItem('text'));
 }
@@ -481,10 +526,10 @@ function deleteSel() { if (!sel) return; act(() => { const a = sheet().items; a.
 /* ---------- mouse: select, move, resize, crop ---------- */
 function mmFromEvent(e) { const r = $('#sheet').getBoundingClientRect(); return [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom]; }
 function snapLines(s, skip) {
-  const xs = [0, s.w], ys = [0, s.h]; const sd = sides(s); const m = book.defaults.margin;
-  for (const k of ['L', 'R']) { xs.push(sd[k][0], sd[k][1], sd[k][0] + m, sd[k][1] - m, (sd[k][0] + sd[k][1]) / 2); }
-  ys.push(m, s.h - m, s.h / 2);
-  for (const it of s.items) if (it.id !== skip && !it.rot) { xs.push(it.x, it.x + it.w, it.x - book.defaults.gap, it.x + it.w + book.defaults.gap); ys.push(it.y, it.y + it.h, it.y - book.defaults.gap, it.y + it.h + book.defaults.gap); }
+  const xs = [0, s.w], ys = [0, s.h]; const sd = sides(s); const gaps = new Set();
+  for (const k of ['L', 'R']) { const sp = spacingOf(s, k), m = sp.margin; gaps.add(sp.gap); xs.push(sd[k][0], sd[k][1], sd[k][0] + m, sd[k][1] - m, (sd[k][0] + sd[k][1]) / 2); ys.push(m, s.h - m); }
+  ys.push(s.h / 2);
+  for (const it of s.items) if (it.id !== skip && !it.rot) for (const g of gaps) { xs.push(it.x, it.x + it.w, it.x - g, it.x + it.w + g); ys.push(it.y, it.y + it.h, it.y - g, it.y + it.h + g); }
   return { xs, ys };
 }
 function snapVal(v, lines, th) { let best = null; for (const l of lines) { const d = Math.abs(l - v); if (d < th && (!best || d < best.d)) best = { d, l }; } return best; }
@@ -493,6 +538,7 @@ function showGuides(gx, gy) { $$('.guide').forEach(g => g.remove()); const ov = 
 function onDown(e) {
   if (e.button !== 0) return;
   if (e.target.closest('#ptool, .lbar, #swapBanner')) return;
+  if (spOpen) { spOpen = null; renderSheet(); return; }   // a click outside closes the margins popover
   const sh = $('#sheet');
   const handle = e.target.closest('.handle');
   const itemD = sh && sh.contains(e.target) ? e.target.closest('.item') : null;
@@ -565,6 +611,8 @@ function onDrop(e) {
 
 /* ---------- keyboard ---------- */
 function onKey(e) {
+  if ($('#xModal').classList.contains('open')) { if (e.key === 'Escape' && !$('#xBar')) xclose(); return; }
+  if (e.key === 'Escape' && spOpen) { spOpen = null; renderSheet(); return; }
   if (e.key === 'Escape') { if ($('#newModal').classList.contains('open')) { closeModal(); return; } if (swapFrom) { endSwap(); return; } }
   if (/input|textarea|select/i.test(document.activeElement.tagName)) return;
   const meta = e.metaKey || e.ctrlKey;
@@ -578,7 +626,7 @@ function onKey(e) {
   const it = sel && findItem(sel);
   if (it && e.key.startsWith('Arrow')) { e.preventDefault(); snapshot(); const st = e.shiftKey ? 5 : 0.5; if (e.key === 'ArrowLeft') it.x -= st; if (e.key === 'ArrowRight') it.x += st; if (e.key === 'ArrowUp') it.y -= st; if (e.key === 'ArrowDown') it.y += st; renderSheet(); }
 }
-function goSheet(i) { if (i < 0 || i >= book.sheets.length) return; cur = i; sel = null; cropMode = false; renderSheet(); renderStrip(); renderInspector(); renderLayouts(); }
+function goSheet(i) { if (i < 0 || i >= book.sheets.length) return; cur = i; spOpen = null; sel = null; cropMode = false; renderSheet(); renderStrip(); renderInspector(); renderLayouts(); }
 
 /* ---------- sheets ---------- */
 function addSheet() { snapshot(); const s = makeSheet('spread', '', 2 * (book.pageW || 210), book.pageH); book.sheets.splice(cur + 1, 0, s); cur++; sel = null; renderAll(); toast('Spread added'); }
@@ -619,13 +667,68 @@ async function openFolderLive() {
 async function openBookFile(f) { try { loadBookObj(JSON.parse(await f.text())); fileHandle = null; if (typeof setPath === 'function') setPath(null); setStatus('Opened ' + f.name); } catch (e) { alert('That file is not a photo book: ' + e.message); } }
 
 /* ---------- export (print to PDF) ---------- */
+/* ---------- Export PDF: our own window, with a check first and a progress bar ---------- */
+function printCheck() {
+  const c = { preview: 0, empty: 0, missing: 0, low: 0 };
+  for (const sh of book.sheets) for (const it of sh.items) {
+    if (it.type !== 'photo') continue; const p = it.photo || {}; const L = libLookup(p.file);
+    if (L) { const d = dpiOf(it); if (d && d < 150) c.low++; }
+    else if (p.placeholder) c.preview++; else if (p.file) c.missing++; else c.empty++;
+  }
+  return c;
+}
+function xbox(html) { const m = $('#xModal'); $('#xBox').innerHTML = html; m.classList.add('open'); return $('#xBox'); }
+function xclose() { $('#xModal').classList.remove('open'); }
 function exportPDF() {
-  const missing = book.sheets.reduce((n, s) => n + s.items.filter(i => i.type === 'photo' && (!i.photo || !libLookup(i.photo.file))).length, 0);
-  if (missing && !confirm(`${missing} photo frames have no loaded photo (they print empty or with the low-res preview). Continue?`)) return;
-  buildPrint($('#splitPages').checked);
-  setStatus('Preparing print… choose "Save as PDF" in the print window');
-  const imgs = $$('#print img'); let left = imgs.length; const go = () => setTimeout(() => window.print(), 300);
-  if (!left) go(); else imgs.forEach(im => { if (im.complete) { if (--left === 0) go(); } else im.onload = im.onerror = () => { if (--left === 0) go(); }; });
+  const live = typeof PBS !== 'undefined' && PBS.live; const split = $('#splitPages').checked;
+  const c = printCheck(); const n = book.sheets.reduce((k, sh) => k + (split && sh.kind !== 'cover' ? 2 : 1), 0);
+  const warn = [c.preview && `${c.preview} frame${c.preview > 1 ? 's' : ''} show an old low-resolution preview`, c.empty && `${c.empty} empty frame${c.empty > 1 ? 's' : ''} (they print empty)`,
+    c.missing && `${c.missing} photo${c.missing > 1 ? 's are' : ' is'} not loaded (open its folder)`, c.low && `${c.low} photo${c.low > 1 ? 's are' : ' is'} under 150 dpi (may look soft)`].filter(Boolean);
+  const box = xbox(`<h2>Export PDF</h2>
+    <div><div class="xrow"><span class="muted">Pages</span><b id="xPages">${n}</b></div>
+    <div class="xrow"><span class="muted">Page size</span><b>${book.pageW} × ${book.pageH} mm${split ? '' : ' (spreads ' + 2 * book.pageW + ' × ' + book.pageH + ')'}</b></div>
+    <div class="xrow"><span class="muted">Photo quality</span><b>300 dpi, full colour</b></div>
+    <div class="xrow"><span class="muted">Saved to</span><b>${live ? 'Photo Book Studio › Exports' : 'You choose (print window)'}</b></div></div>
+    <label class="chk"><input type="checkbox" id="xSplit" ${split ? 'checked' : ''}> Single pages (each spread as 2 pages)</label>
+    ${warn.length ? `<div class="xwarn"><b>Check before you print:</b><ul>${warn.map(w => `<li>${w}</li>`).join('')}</ul></div>` : '<div class="xok">All photos are sharp enough to print.</div>'}
+    <div class="btnrow" style="justify-content:flex-end;margin-top:6px"><button class="btn" id="xCancel">Cancel</button><button class="btn primary" id="xGo">${icon('export')}${warn.length ? 'Export anyway' : 'Export PDF'}</button></div>`);
+  box.querySelector('#xCancel').onclick = xclose;
+  box.querySelector('#xSplit').onchange = e => { $('#splitPages').checked = e.target.checked; exportPDF(); };
+  box.querySelector('#xGo').onclick = () => live ? exportLive($('#splitPages').checked) : exportPrint($('#splitPages').checked);
+}
+function xprogress(title) {
+  const box = xbox(`<h2>${title}</h2><div class="xbar wait" id="xBar"><i></i></div><div class="xstep" id="xStep">Starting…</div>`);
+  return (pct, text) => { const bar = box.querySelector('#xBar'); if (!bar) return; bar.classList.toggle('wait', pct == null); if (pct != null) bar.firstElementChild.style.width = pct + '%'; box.querySelector('#xStep').textContent = text; };
+}
+async function exportLive(split) {
+  const step = xprogress('Making your PDF'); setStatus('Exporting PDF…');
+  try {
+    const j = await PBSExport.start(split, j => {
+      if (j.state === 'starting' || !j.total) step(null, 'Opening the pages…');
+      else if (j.state === 'rendering' && j.done < j.total) step(Math.round(4 + j.done / j.total * 76), `Preparing photos at print quality: ${j.done} of ${j.total}`);
+      else if (j.state === 'rendering') step(82, 'Drawing the pages…');
+      else step(94, `Writing ${j.pages || ''} pages into the PDF…`);
+    });
+    if (j.state === 'error') throw new Error(j.error);
+    step(100, 'Done'); setStatus('PDF saved: ' + j.path.split('/').pop());
+    const box = xbox(`<div class="xdone">${icon('done')}<h2 style="margin-top:6px">Your PDF is ready</h2><div class="muted">${j.pages} pages · ${j.mb} MB</div><div class="path">${esc(j.path)}</div></div>
+      <div class="btnrow" style="justify-content:center"><button class="btn" id="xFinder">${icon('folder')}Show in Finder</button><button class="btn primary" id="xOpen">Open PDF</button><button class="btn" id="xClose">Close</button></div>`);
+    box.querySelector('#xFinder').onclick = () => { PBSExport.reveal(j.path, false); xclose(); };
+    box.querySelector('#xOpen').onclick = () => { PBSExport.reveal(j.path, true); xclose(); };
+    box.querySelector('#xClose').onclick = xclose;
+  } catch (e) {
+    setStatus('Export failed');
+    const box = xbox(`<h2>The PDF could not be made</h2><div class="xwarn">${esc(e.message || e)}</div>
+      <div class="btnrow" style="justify-content:flex-end"><button class="btn" id="xClose">Close</button><button class="btn primary" id="xPrint">Use the print window</button></div>`);
+    box.querySelector('#xClose').onclick = xclose; box.querySelector('#xPrint').onclick = () => exportPrint(split);
+  }
+}
+function exportPrint(split) {   // no bridge: Chrome's own print window, after every photo has loaded
+  const step = xprogress('Preparing the pages'); buildPrint(split);
+  const imgs = $$('#print img'); const total = imgs.length; let left = total;
+  const go = () => { step(100, 'Choose "Save as PDF" in the print window.'); setTimeout(() => { xclose(); window.print(); }, 500); };
+  const one = () => { left--; step(Math.round((total - left) / total * 100), `Loading photos: ${total - left} of ${total}`); if (left === 0) go(); };
+  if (!total) go(); else imgs.forEach(im => { if (im.complete) one(); else im.onload = im.onerror = one; });
 }
 function buildPrint(split) {
   const pr = $('#print'); pr.innerHTML = ''; const css = []; const mmPx = 96 / 25.4;
@@ -684,7 +787,7 @@ async function boot() {
     if (a && !localStorage.getItem('pbs-migrated')) { h = '#migrate=' + encodeURIComponent(a); localStorage.setItem('pbs-migrated', '1'); }
     location.replace(BRIDGE_URL + '/editor/index.html' + h); return;
   }
-  if (PBS.render) { loadBookObj(newBook()); return; }
+  if (PBS.render) { loadBookObj(newBook()); if (typeof runJob === 'function') runJob(); return; }
   if (location.hash.startsWith('#migrate=')) {
     const m = decodeURIComponent(location.hash.slice(9)); history.replaceState(null, '', location.pathname);
     if (!localStorage.getItem('pbs-autosave')) try { JSON.parse(m); localStorage.setItem('pbs-autosave', m); } catch (e) {}

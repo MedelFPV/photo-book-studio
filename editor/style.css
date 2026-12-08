@@ -230,7 +230,7 @@ input[type=range] { accent-color: var(--accent); }
   html, body { background: #fff; height: auto; }
   #app, .modal, #toast, #tip { display: none !important; }
   #print { display: block; }
-  #print .psheet { position: relative; overflow: hidden; break-after: page; page-break-after: always; }
+  #print .psheet { position: relative; overflow: hidden; contain: strict; break-after: page; page-break-after: always; }   /* strict: art that sticks out past a page must not make Chrome shrink the whole PDF */
   #print .item.photo { background: transparent; box-shadow: none; }
   #print .lowres, #print .tag { display: none !important; }
 }
@@ -250,3 +250,27 @@ input[type=range] { accent-color: var(--accent); }
 #pbsStandby.on { display: block; }
 .item.pbs-flash { animation: pbsFlash 1.4s ease-out; }
 @keyframes pbsFlash { 0% { box-shadow: 0 0 0 4px rgba(224, 102, 47, .95); } 100% { box-shadow: 0 0 0 4px rgba(224, 102, 47, 0); } }
+
+/* margins + gaps popover under the page bar */
+.spop { position: absolute; top: -6px; transform: translateX(-50%); width: 270px; padding: 12px 14px 10px; background: #fff; border-radius: 12px; box-shadow: 0 2px 4px rgba(0,0,0,.08), 0 12px 32px rgba(0,0,0,.2); z-index: 25; animation: toolIn .18s var(--ease); }
+.spop .row { display: grid; grid-template-columns: 52px 1fr 78px; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--ink2); }
+.spop input[type=range] { width: 100%; accent-color: var(--accent); }
+.spop .unit input { width: 100%; }
+.spop .hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.lbar .ib.on { background: var(--accent-soft); color: var(--accent-ink); }
+
+/* export window */
+.xmodal .xrow { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.xmodal .xrow b { font-weight: 600; }
+.xmodal .xwarn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #fff4e5; color: #8a4b00; font-size: 12.5px; line-height: 1.45; }
+.xmodal .xwarn ul { margin: 4px 0 0 16px; padding: 0; }
+.xmodal .xok { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #e9f6ee; color: #1d6b3a; font-size: 12.5px; }
+.xmodal label.chk { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; cursor: pointer; }
+.xbar { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; margin: 18px 0 8px; }
+.xbar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 6px; transition: width .3s var(--ease); }
+.xbar.wait i { width: 30% !important; animation: xwait 1.2s ease-in-out infinite; }
+@keyframes xwait { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+.xstep { font-size: 13px; color: var(--ink2); min-height: 18px; }
+.xdone { text-align: center; padding: 6px 0 2px; }
+.xdone .ic { width: 44px; height: 44px; color: var(--ok); stroke-width: 1.6; }
+.xdone .path { font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 6px; }

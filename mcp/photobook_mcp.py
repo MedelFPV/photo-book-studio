@@ -385,8 +385,10 @@ def delete_items(ids, sheet=None, note=None):
     return _cmd("items_delete", dict(sheet=sheet, ids=ids, note=note))
 
 
-@app.tool("even_spacing", "The editor's 'Even margins & gaps' button: keeps a grid collage's order and proportions and makes "
-          "margins and gaps equal. mode: mg = margins + gaps, g = gaps only, m = margins only.", {
+@app.tool("even_spacing", "Margins and gaps of a page (the editor's Margins & gaps panel): margin = space to the page edges, "
+          "gap = space between photos, in mm. Keeps the collage (order and proportions). Without margin / gap it makes the "
+          "page's current values even. Shuffle, More, Less and Layouts keep each page's values (show_sheet: spacing_mm). "
+          "mode: mg = margins + gaps (default), g = gaps only, m = margins only.", {
               "sheet": SHEET, "side": SIDE, "mode": {"type": "string", "enum": ["mg", "g", "m"]},
               "margin": {"type": "number"}, "gap": {"type": "number"}, "note": NOTE})
 def even_spacing(sheet=None, side=None, mode=None, margin=None, gap=None, note=None):
@@ -435,7 +437,7 @@ def set_title(title):
     return _cmd("title", {"title": title})
 
 
-@app.tool("set_defaults", "Book default margin and gap (mm), used by layout, grids and even_spacing.", {"margin": {"type": "number"}, "gap": {"type": "number"}})
+@app.tool("set_defaults", "Book default margin and gap (mm), used only for pages without photos yet (pages with photos keep their own).", {"margin": {"type": "number"}, "gap": {"type": "number"}})
 def set_defaults(margin=None, gap=None):
     return _cmd("defaults", {"margin": margin, "gap": gap})
 
