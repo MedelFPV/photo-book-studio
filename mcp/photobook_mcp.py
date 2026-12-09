@@ -35,20 +35,9 @@ DATA = C.data_dir()
 BOOK_DIRS = [d for d in os.environ.get("PBS_BOOK_DIRS", "").split(os.pathsep) if d]
 
 app = MCPServer("photobook", version="2.0.0", instructions=(
-    "Photo Book Studio = a photobook editor (spreads of two pages, e.g. A4: 420x297 mm; a cover with a spine). This "
-    "server edits the book LIVE in the user's open editor window: the user watches every change, and the window is "
-    "locked (watch only) while you work. ALWAYS call `finish` when you are done or need the user's answer, so they get "
-    "control back. Workflow: book_info → show_sheet (items with ids, mm positions, dpi) → library (photos with size, "
-    "orientation, where used) → change things (layout, shuffle_layout / layout_more / layout_less / layout_designs + "
-    "apply_design, set_photo, crop_photo (zoom, focus, rotate, fit, flip), swap_photos, update_items, add_items, "
-    "even_spacing, set_background, pages) → preview (READ the PNG: check crops, faces, gaps, red outline = under 150 "
-    "dpi, orange dashed = empty frame, grey dashed = photo not loaded) → fix → save_book → finish. Coordinates: mm from "
-    "the top-left of the whole spread; a spread has a left page (side L) and a right page (side R); on the cover the "
-    "halves are split by the spine (L = back, R = front). Sheets: index 0 = cover, or a label ('page 4-5', 'page 5'). "
-    "Every change is ONE undo step (undo tool or Cmd+Z), and frames glide to their new places in the window. Print "
-    "quality: 150 dpi minimum, 200+ good, 300 perfect. Ask the user before deleting pages or replacing photos they "
-    "placed themselves, unless they asked for it. Pass a short `note` on changes: it shows in the window (e.g. "
-    "'Arranging the beach photos')."))
+    "Photo Book Studio = a photobook editor, driven LIVE in Marcos's open editor window (locked while you work). "
+    "ALWAYS call `finish` when you are done or before you ask him anything. Ask first before deleting pages or "
+    "replacing photos he placed."))
 
 # ------------------------------------------------------------------ bridge
 
@@ -238,13 +227,22 @@ def status():
 
 
 @app.tool("book_info", "Overview of the open book: title, file, photo folders, and every sheet (index, label, photo frames, "
-          "filled / empty, low-dpi count). Opens the editor window if it is closed.")
+          "filled / empty, low-dpi count). Opens the editor window if it is closed. START HERE. Photo Book Studio = a photobook "
+          "editor (spreads of two pages, e.g. A4: 420x297 mm; a cover with a spine). This server edits the book LIVE in the "
+          "user's open editor window: the user watches every change, and the window is locked (watch only) while you work. "
+          "ALWAYS call `finish` when you are done or need the user's answer, so they get control back. Workflow: book_info → "
+          "show_sheet → library → change things (layout, shuffle_layout / layout_more / layout_less / layout_designs + "
+          "apply_design, set_photo, crop_photo, swap_photos, update_items, add_items, even_spacing, set_background, pages) → "
+          "preview → fix → save_book → finish. Every change is ONE undo step (undo tool or Cmd+Z), and frames glide to their "
+          "new places in the window.")
 def book_info():
     return _cmd("book_info")
 
 
 @app.tool("show_sheet", "Everything on one sheet (spread): every item with id, type, x/y/w/h in mm, side (L/R/both), rotation; "
-          "photos with file, loaded, pixel size, dpi, crop, zoom, focus. Also shows that sheet in the user's window.",
+          "photos with file, loaded, pixel size, dpi, crop, zoom, focus. Also shows that sheet in the user's window. Coordinates: "
+          "mm from the top-left of the whole spread; a spread has a left page (side L) and a right page (side R); on the cover "
+          "the halves are split by the spine (L = back, R = front). Sheets: index 0 = cover, or a label ('page 4-5', 'page 5').",
           {"sheet": SHEET, "show": {"type": "boolean", "description": "Switch the window to this sheet (default true)."}, "note": NOTE})
 def show_sheet(sheet=None, show=True, note=None):
     return _cmd("sheet", {"sheet": sheet, "show": show, "note": note})
@@ -301,7 +299,8 @@ def layout(side, sheet=None, photos=None, style=None, frames=None, margin=None, 
 
 
 @app.tool("set_photo", "Put a photo in a frame (replaces the one there). It is cropped to fill the frame; focus = [x, y] 0-1 "
-          "point of the photo to keep in the centre (faces!), zoom >= 1.", {
+          "point of the photo to keep in the centre (faces!), zoom >= 1. Ask the user before replacing a photo they placed "
+          "themselves, unless they asked for it.", {
               "sheet": SHEET, "id": {"type": "string"}, "file": {"type": "string"},
               "focus": {"type": "array", "items": {"type": "number"}}, "zoom": {"type": "number"}, "flip": {"type": "boolean"}, "note": NOTE},
           ["id", "file"])
@@ -357,7 +356,7 @@ def apply_design(key, sheet=None, side=None, note=None):
     return _cmd("layout_design", dict(sheet=sheet, side=side, key=key, note=note))
 
 
-@app.tool("clear_photo", "Take the photo out of a frame (the frame stays, empty).", {"sheet": SHEET, "id": {"type": "string"}, "note": NOTE}, ["id"])
+@app.tool("clear_photo", "Take the photo out of a frame (the frame stays, empty). Ask the user before removing a photo they placed themselves, unless they asked for it.", {"sheet": SHEET, "id": {"type": "string"}, "note": NOTE}, ["id"])
 def clear_photo(id, sheet=None, note=None):
     return _cmd("photo_clear", dict(sheet=sheet, id=id, note=note))
 
@@ -383,7 +382,7 @@ def update_items(items, sheet=None, note=None):
     return _cmd("items_update", dict(sheet=sheet, items=items, note=note))
 
 
-@app.tool("delete_items", "Delete items (frames, texts, art) from a sheet.", {"sheet": SHEET, "ids": {"type": "array", "items": {"type": "string"}}, "note": NOTE}, ["ids"])
+@app.tool("delete_items", "Delete items (frames, texts, art) from a sheet. Ask the user first unless they asked for it.", {"sheet": SHEET, "ids": {"type": "array", "items": {"type": "string"}}, "note": NOTE}, ["ids"])
 def delete_items(ids, sheet=None, note=None):
     return _cmd("items_delete", dict(sheet=sheet, ids=ids, note=note))
 
@@ -429,7 +428,8 @@ def move_page(sheet, to, note=None):
 
 
 @app.tool("check_resolution", "Print-quality check of every placed photo: lists the ones under min_dpi (default 150) with the "
-          "biggest frame size that would still be sharp, plus empty frames and photos not loaded.",
+          "biggest frame size that would still be sharp, plus empty frames and photos not loaded. Print quality: 150 dpi minimum, "
+          "200+ good, 300 perfect.",
           {"min_dpi": {"type": "integer"}, "sheet": SHEET, "list_missing": {"type": "boolean", "description": "Also list every frame whose original photo is missing (old Pixory preview)."}, "note": NOTE})
 def check_resolution(min_dpi=None, sheet=None, list_missing=None, note=None):
     return _cmd("resolution", dict(min_dpi=min_dpi, sheet=sheet, list_missing=list_missing, note=note))
@@ -512,7 +512,7 @@ def list_books():
 
 
 @app.tool("preview", "Render sheets to PNG (same drawing code as the editor) and return the file paths: READ them to check "
-          "your work. Marks (default on): red outline = under 150 dpi, orange dashed = empty frame, grey dashed = photo not "
+          "your work (check crops, faces, gaps). Marks (default on): red outline = under 150 dpi, orange dashed = empty frame, grey dashed = photo not "
           "loaded (shows the old preview), dashed line = the fold.", {
               "sheets": {"description": "A sheet, a list of sheets, or 'all'. Default: the one on screen."},
               "scale": {"type": "number", "description": "pixels per mm (default 3.2 → 1344 px wide spread)"},
@@ -573,7 +573,7 @@ def export_pdf(path=None, single_pages=False, dpi=300, sheets=None):
     return res
 
 
-@app.tool("finish", "Unlock the window: the user gets control back. Call it when you are done, or before you ask the user something.",
+@app.tool("finish", "Unlock the window: the user gets control back. ALWAYS call it when you are done, or before you ask the user something.",
           {"message": {"type": "string", "description": "Shown in the status bar."}})
 def finish(message=None):
     if not _bridge_up() or not _http("/api/status")["window"].get("connected"):
