@@ -459,6 +459,7 @@ window.PBSRender = {
     const r = wrap.getBoundingClientRect(); return { w: Math.ceil(r.width), h: Math.ceil(r.height) };
   },
   async print(split, dpi, only) {
+    const old = $('#render'); if (old) old.remove();   // a preview / overview drawn earlier in this page must not end up on the PDF pages
     const all = book.sheets; if (only && only.length) book.sheets = only.map(i => all[i]);
     try { buildPrint(split); } finally { book.sheets = all; } const byId = new Map(); book.sheets.forEach(s => s.items.forEach(it => byId.set(it.id, it)));
     let resized = 0; const srcs = new Set();

@@ -228,7 +228,7 @@ input[type=range] { accent-color: var(--accent); }
 @media print {
   @page { margin: 0; }
   html, body { background: #fff; height: auto; }
-  #app, .modal, #toast, #tip { display: none !important; }
+  #app, .modal, #toast, #tip, #render { display: none !important; }   /* #render = a preview / overview the hidden Chrome drew before: never in the PDF */
   #print { display: block; }
   #print .psheet { position: relative; overflow: hidden; contain: strict; break-after: page; page-break-after: always; }   /* strict: art that sticks out past a page must not make Chrome shrink the whole PDF */
   #print .item.photo { background: transparent; box-shadow: none; }
